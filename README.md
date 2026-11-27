@@ -684,8 +684,10 @@ The selection follows these rules (see `selectPod` in `sgai_ads.go`):
 
 Started with `--sgaidemodir web/sgai-demo`, livesim2 serves a demo page at `/sgai/demo/`, and the
 landing page and the `/urlgen/` page link to it. The page plays one live stream in two Shaka Player
-instances with different interests, so the two get different ad pods at the same breaks, and shows
-each session's ad decisions and beacons below the videos. It uses `testrotate_2s` from livesim-content
+instances with different interests, so the two get different ads at the same time: a preroll when the
+page loads, and a pod at each break (`p60:20;preroll=10`; `?breaks=` sets another schedule). Each
+session's ad decisions and beacons are shown below the videos. The page needs Shaka Player 5.4.0 or
+later, which it loads from jsDelivr. It uses `testrotate_2s` from livesim-content
 if the server has it, otherwise `testpic_2s`. The files are served from disk, so they can be changed
 without a new build.
 

@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sgai_` setting `startwithoffset=<0|1>`: signal `@startWithOffset`, so that a player that executes a break late
   starts the ad pod at the same offset (an error with `clip=0`; never on the preroll)
 - `--sgaidemodir` serves an SGAI demo page at `/sgai/demo/` (source in `web/sgai-demo/`): one live stream in two
-  Shaka Player instances that get different personalized ad pods.
+  Shaka Player 5.4.0 instances that get different personalized ads, as a preroll and at every break.
 - Low-latency MPDs (`chunkdur_` with `ato_`) signal the DASH-IF low-latency profile, a Resync element, an MPD validity
   expiration InbandEventStream (not with `periods_`), and `@qualityRanking` in Adaptation Sets with several Representations.
 

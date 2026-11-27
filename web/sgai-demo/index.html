@@ -53,8 +53,8 @@
     }
   </style>
   <!-- Stock Shaka Player: it executes DASH Ed.6 Alternative-MPD events and resolves List MPDs. -->
-  <script src="https://cdn.jsdelivr.net/npm/shaka-player@5.3.5/dist/shaka-player.compiled.js"
-          integrity="sha384-132SfAmJ5SPq9cu0WicU/8cQxX59bvXOwMFdzAyJNQHwC5DyrT4y0cX4uoOmFstA"
+  <script src="https://cdn.jsdelivr.net/npm/shaka-player@5.4.0/dist/shaka-player.compiled.js"
+          integrity="sha384-YuG6uQiHU4v/ajfl1dNbc1VCx8/7vloxb96VxhlFJaRKgjmXd/7j8GeJuaLKCzWr"
           crossorigin="anonymous"></script>
   <script src="sgai-demo.js" defer></script>
 </head>
@@ -62,8 +62,8 @@
   <header>
     <h1>One live stream, personalized ads: DASH Ed.6 Server-Guided Ad Insertion</h1>
     <p>
-      Both players load the <em>same</em> live stream. At every ad break each one asks livesim2 for
-      its own ad pod, chosen by the viewer's interests, so the two show different ads at the same time.
+      Both players load the <em>same</em> live stream. When it starts, and at every ad break, each one
+      asks livesim2 for its own ads, chosen by the viewer's interests, so the two show different ads at the same time.
       Breaks: <code id="breaks"></code> · main content: <code id="asset"></code> · player: Shaka Player
       <span id="playerVersion"></span> ·
       <a href="/" data-path="/">livesim2</a> · <a href="/urlgen/" data-path="/urlgen/">URL generator</a> ·
@@ -73,7 +73,8 @@
       <summary>How it works</summary>
       <ol>
         <li>The live MPD has an Alternative-MPD Replace event for each break. Its URL points at
-          livesim2's ad decisioning, <code>/sgai/ads.mpd</code>.</li>
+          livesim2's ad decisioning, <code>/sgai/ads.mpd</code>. The preroll is such an event too: it
+          is active whenever a viewer joins, and is executed once.</li>
         <li>Annex I URL parameters make the player copy <code>sessionId</code> and
           <code>interests</code> from the MPD URL onto that request.</li>
         <li>livesim2 answers with a List MPD: a pod of ads that match the interests, trimmed to the
@@ -83,7 +84,8 @@
           stream. The session monitors below show the decisions and beacons as livesim2 records them.</li>
       </ol>
       URL parameters: <code>?asset=</code> main content, <code>?breaks=</code> the <code>sgai_</code>
-      break schedule (default <code>p60:20</code>, a 20 s break at every full UTC minute),
+      break schedule (default <code>p60:20;preroll=10</code>, a 10 s preroll and a 20 s break at every
+      full UTC minute),
       <code>?i0=</code> and <code>?i1=</code> the viewers' interests.
     </details>
     <p id="notice" hidden></p>
