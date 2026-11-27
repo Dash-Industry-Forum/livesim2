@@ -24,12 +24,14 @@
   const lsParam = params.get('ls');
   const lsOrigin = lsParam ? httpOrigin(lsParam) : null;
   const ls = lsOrigin || location.origin;
-  // The sgai_ break schedule. Default: a 20 s break at every full UTC minute.
-  const breaks = params.get('breaks') || 'p60:20';
-  const periodic = breaks.startsWith('p');
-  // Duration (s) of the first break. The pod preview must ask for the same dur as the
-  // player's ad request, or the two pods differ.
+  // The sgai_ break schedule. Default: a 10 s preroll, and a 20 s break at every full UTC minute.
+  const breaks = params.get('breaks') || 'p60:20;preroll=10';
+  // A fixed schedule starts with the offset of its first break, as in 30:15,90:15.
+  const fixedSchedule = /^\d/.test(breaks);
+  // Durations (s) of the first break and of the preroll (0 = none). The pod preview must ask for
+  // the same dur as the player's ad request, or the two pods differ.
   const breakDurS = parseInt(breaks.split(';')[0].split(',')[0].split(':')[1], 10) || 20;
+  const prerollS = parseInt((breaks.match(/(?:^|;)preroll=(\d+)/) || [])[1], 10) || 0;
   // Main content candidates, best first. testrotate_2s is one hour long and its burned-in
   // clock shows UTC, so viewers see it reach :00 as the pod starts. The bundled test content
   // has only the 8 s testpic_2s.
@@ -54,8 +56,14 @@
       const am = player.getAdManager();
       // timeOffset is the media presentation time of the break, in seconds.
       am.addEventListener('ad-break-started', (e) => cb.breakStarted(e.timeOffset));
-      // Shaka plays a whole List-MPD pod as one interstitial, so ad-started fires once per pod.
-      am.addEventListener('ad-started', (e) => cb.adStarted(e.ad));
+      // Shaka (5.4.0 or later) presents each Period of the List MPD as an ad of its own.
+      // A single ad that follows another pod directly, such as the preroll, has a position that
+      // counts on from that pod, beyond the length of its own.
+      am.addEventListener('ad-started', (e) => {
+        const count = e.ad.getSequenceLength();
+        const pos = e.ad.getPositionInSequence();
+        cb.adStarted(e.ad.getTimeOffset(), pos <= count ? pos : 1, count);
+      });
       am.addEventListener('ad-break-ended', () => cb.breakEnded());
       player.addEventListener('error', (e) => cb.error(e.detail && e.detail.code));
       return {load: (url) => player.load(url), destroy: () => player.destroy()};
@@ -100,11 +108,11 @@
   // fetchPod asks the ad decisioning for the pod a viewer gets: the same request the player
   // makes, marked preview=1 so that livesim2 does not record it as a decision. No interests,
   // or none that match, means no pod.
-  async function fetchPod(sid, interest) {
-    if (!interest) {
+  async function fetchPod(sid, interest, durS) {
+    if (!interest || !durS) {
       return [];
     }
-    const q = new URLSearchParams({sessionId: sid, interests: interest, dur: String(breakDurS), preview: '1'});
+    const q = new URLSearchParams({sessionId: sid, interests: interest, dur: String(durS), preview: '1'});
     try {
       const r = await fetch(`${ls}/sgai/ads.mpd?${q}`);
       if (!r.ok) {
@@ -123,7 +131,7 @@
     // Periodic breaks are anchored to the wall clock, so the stream keeps its default
     // epoch-anchored timeline. A fixed schedule counts from the availabilityStartTime, so the
     // stream then starts 12 s ago to put the first break just ahead of the live edge.
-    const start = periodic ? '' : `/start_${Math.floor(Date.now() / 1000) - 12}`;
+    const start = fixedSchedule ? `/start_${Math.floor(Date.now() / 1000) - 12}` : '';
     let url = `${ls}/livesim2${start}/sgai_${breaks}/${asset}/Manifest.mpd?sessionId=${encodeURIComponent(sid)}`;
     if (interest) {
       url += `&interests=${encodeURIComponent(interest)}`;
@@ -131,13 +139,20 @@
     return url;
   }
 
-  // breakLabel shows when a break starts: the UTC time for epoch-anchored periodic breaks,
-  // otherwise the offset from the stream start.
+  // isPreroll tells if a break is the preroll, whose event is at the period start.
+  const isPreroll = (t) => prerollS > 0 && t === 0;
+
+  // breakLabel names a break: the preroll, or when the break starts, as the UTC time for
+  // epoch-anchored periodic breaks and otherwise the offset from the stream start.
   const breakLabel = (t) => {
     if (typeof t !== 'number') {
-      return '';
+      return 'AD BREAK';
     }
-    return periodic ? new Date(t * 1000).toISOString().slice(11, 19) + ' UTC' : `${Math.round(t)} s`;
+    if (isPreroll(t)) {
+      return 'PREROLL';
+    }
+    return 'AD BREAK ' + (fixedSchedule ?
+      `${Math.round(t)} s` : new Date(t * 1000).toISOString().slice(11, 19) + ' UTC');
   };
 
   // Viewer is one player with its banner, cover, log and session monitor.
@@ -182,7 +197,6 @@
 
     // load (re)starts the player for the given interests.
     async load(interest) {
-      clearInterval(this.stepTimer);
       this.adActive = false;
       this.banner.classList.remove('on');
       this.cover.style.display = 'none';
@@ -190,20 +204,21 @@
         await this.player.destroy();
       }
       this.logEl.textContent = '';
-      this.pod = await fetchPod(this.sid, interest);
-      this.noAds = this.pod.length === 0;
+      [this.breakPod, this.prerollPod] = await Promise.all([
+        fetchPod(this.sid, interest, breakDurS), fetchPod(this.sid, interest, prerollS)]);
+      this.noAds = this.breakPod.length === 0;
       const url = mpdURL(this.ctx.asset, this.sid, interest);
       this.mpdLink.href = url;
       this.player = await adapter.create(this.video, {
         breakStarted: (t) => this.breakStarted(t),
-        adStarted: (ad) => this.adStarted(ad),
+        adStarted: (t, pos, count) => this.adStarted(t, pos, count),
         breakEnded: () => this.breakEnded(),
         error: (code) => this.log(`player error ${code}`),
       });
       try {
         await this.player.load(url);
         if (!this.noAds) {
-          this.log(`playing; ad pod: ${this.pod.join(' → ')}`);
+          this.log(`playing; ad pod: ${this.breakPod.join(' → ')}`);
         } else if (interest) {
           this.log(`playing; no ad matches "${interest}", so breaks show the AD BREAK slate`);
         } else {
@@ -217,25 +232,40 @@
     breakStarted(t) {
       if (this.noAds) {
         // The decisioning answered 404, so the player executes nothing and the slate plays.
-        this.log(`AD BREAK ${breakLabel(t)}: no ad pod, the AD BREAK slate plays`);
+        this.log(`${breakLabel(t)}: no ad pod, ` +
+          (isPreroll(t) ? 'the live stream plays' : 'the AD BREAK slate plays'));
         return;
       }
       this.adActive = true;
-      this.currentAd = -1;
-      this.showCover();
-      this.log(`AD BREAK ${breakLabel(t)}`);
+      this.startPod(t);
     }
 
-    adStarted(ad) {
-      if (this.noAds) {
+    // startPod prepares for the pod of the break at t.
+    startPod(t) {
+      this.podTime = t;
+      this.pod = isPreroll(t) ? this.prerollPod : this.breakPod;
+      this.showCover();
+      this.log(breakLabel(t));
+    }
+
+    // adStarted shows which creative plays: ad number pos (from 1) of count in the pod of the
+    // break at t.
+    adStarted(t, pos, count) {
+      if (!this.adActive) {
         return;
       }
-      this.ad = ad;
-      this.adStartWall = performance.now();
+      if (t !== this.podTime) {
+        // A viewer who joins during a break gets that break's pod right after the preroll, and
+        // the player reports the two as one ad break.
+        this.startPod(t);
+      }
       this.hideCoverAfter(150);
-      this.step();
-      clearInterval(this.stepTimer);
-      this.stepTimer = setInterval(() => this.step(), 250);
+      const id = this.pod[pos - 1];
+      const title = (this.ctx.byId[id] && this.ctx.byId[id].title) || id || 'ad';
+      this.banner.style.background = bannerColors[(pos - 1) % bannerColors.length];
+      this.banner.textContent = `▶ AD ${pos}/${count}: ${title}`;
+      this.banner.classList.add('on');
+      this.log(`AD ${pos}/${count} ${id || ''}`);
     }
 
     breakEnded() {
@@ -243,42 +273,10 @@
         return;
       }
       this.adActive = false;
-      clearInterval(this.stepTimer);
       this.banner.classList.remove('on');
       this.showCover();
       this.hideCoverAfter(700);
       this.log('back to live');
-    }
-
-    // step shows the creative that is playing now. The player reports the pod as one ad, so
-    // the position in the pod comes from the elapsed time and the creatives' durations.
-    step() {
-      let elapsedS = (performance.now() - this.adStartWall) / 1000;
-      const ad = this.ad;
-      if (ad && typeof ad.getDuration === 'function' && typeof ad.getRemainingTime === 'function') {
-        const dur = ad.getDuration();
-        const remaining = ad.getRemainingTime();
-        if (isFinite(dur) && dur > 0 && isFinite(remaining) && remaining >= 0) {
-          elapsedS = dur - remaining;
-        }
-      }
-      const durS = (id) => ((this.ctx.byId[id] && this.ctx.byId[id].durationMs) || 10000) / 1000;
-      let i = 0;
-      let end = durS(this.pod[0]);
-      while (i < this.pod.length - 1 && elapsedS >= end) {
-        i++;
-        end += durS(this.pod[i]);
-      }
-      if (i === this.currentAd) {
-        return;
-      }
-      this.currentAd = i;
-      const id = this.pod[i];
-      const title = (this.ctx.byId[id] && this.ctx.byId[id].title) || id;
-      this.banner.style.background = bannerColors[i % bannerColors.length];
-      this.banner.textContent = `▶ AD ${i + 1}/${this.pod.length}: ${title}`;
-      this.banner.classList.add('on');
-      this.log(`AD ${i + 1}/${this.pod.length} ${id}`);
     }
 
     showCover() {
