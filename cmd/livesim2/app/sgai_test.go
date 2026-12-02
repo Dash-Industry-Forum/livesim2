@@ -29,6 +29,7 @@ func TestCreateSGAIConfig(t *testing.T) {
 			assert.Equal(t, defaultSGAIResolveOffsetS, c.ResolveOffsetS)
 			assert.Equal(t, defaultSGAIAdEndpoint, c.AdEndpoint)
 			assert.True(t, c.Clip)
+			assert.False(t, c.StartWithOffset)
 			assert.True(t, c.ExecuteOnce)
 			assert.Nil(t, c.SkipAfterS)
 			assert.Equal(t, int32(0), c.NoJump)
@@ -107,6 +108,15 @@ func TestCreateSGAIConfig(t *testing.T) {
 		{name: "clip=0 accepted (renders clip=false)", val: "30:15;clip=0", ok: true,
 			check: func(t *testing.T, c *SGAIConfig) { assert.False(t, c.Clip) }},
 		{name: "clip=2 rejected", val: "30:15;clip=2", ok: false},
+		{name: "startWithOffset=1", val: "30:15;startWithOffset=1", ok: true,
+			check: func(t *testing.T, c *SGAIConfig) { assert.True(t, c.StartWithOffset) }},
+		{name: "startWithOffset=true", val: "30:15;startWithOffset=true", ok: true,
+			check: func(t *testing.T, c *SGAIConfig) { assert.True(t, c.StartWithOffset) }},
+		{name: "startWithOffset=0", val: "30:15;startWithOffset=1;startWithOffset=0", ok: true,
+			check: func(t *testing.T, c *SGAIConfig) { assert.False(t, c.StartWithOffset) }},
+		{name: "startWithOffset=false", val: "30:15;startWithOffset=1;startWithOffset=false", ok: true,
+			check: func(t *testing.T, c *SGAIConfig) { assert.False(t, c.StartWithOffset) }},
+		{name: "bad startWithOffset", val: "30:15;startWithOffset=2", ok: false},
 		{name: "ep protocol-relative rejected", val: "30:15;ep=//evil.com", ok: false},
 		{name: "ep no leading slash rejected", val: "30:15;ep=evil", ok: false},
 		{name: "ep with userinfo rejected", val: "30:15;ep=/a@evil.com", ok: false},
@@ -121,6 +131,43 @@ func TestCreateSGAIConfig(t *testing.T) {
 			require.NoError(t, err)
 			if c.check != nil {
 				c.check(t, cfg)
+			}
+		})
+	}
+}
+
+func TestSGAIStartWithOffset(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opt  string
+		want bool
+	}{
+		{name: "default"},
+		{name: "disabled", opt: ";startWithOffset=0"},
+		{name: "enabled", opt: ";startWithOffset=1", want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := processURLCfg("/livesim2/sgai_30:15;preroll=10"+tc.opt+"/asset/Manifest.mpd", 0)
+			require.NoError(t, err)
+			cfg.Host = "https://example.com"
+			period := &m.Period{Id: "P0"}
+			mpd := &m.MPD{Periods: []*m.Period{period}}
+			addSGAIReplaceEvents(mpd, period, cfg, 0)
+
+			require.Len(t, period.EventStreams, 1)
+			require.Len(t, period.EventStreams[0].Events, 2)
+			pre, regular := period.EventStreams[0].Events[0], period.EventStreams[0].Events[1]
+			require.NotNil(t, pre.ReplacePresentation)
+			require.NotNil(t, regular.ReplacePresentation)
+			assert.False(t, pre.ReplacePresentation.StartWithOffset)
+			assert.Equal(t, tc.want, regular.ReplacePresentation.StartWithOffset)
+			var buf bytes.Buffer
+			_, err = mpd.Write(&buf, "  ", true)
+			require.NoError(t, err)
+			if tc.want {
+				assert.Equal(t, 1, bytes.Count(buf.Bytes(), []byte(`startWithOffset="true"`)))
+			} else {
+				assert.NotContains(t, buf.String(), "startWithOffset=")
 			}
 		})
 	}

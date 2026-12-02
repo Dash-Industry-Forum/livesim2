@@ -49,24 +49,25 @@ const (
 
 // SGAIConfig configures Alternative-MPD Replace ad breaks for a live stream.
 type SGAIConfig struct {
-	AdBreaks              // fixed breaks (offset from AST) or a periodic recurrence
-	AdEndpoint     string `json:"AdEndpoint"`     // path to the ad-decisioning endpoint
-	ResolveOffsetS int    `json:"ResolveOffsetS"` // earliestResolutionTimeOffset (seconds)
-	SkipAfterS     *int   `json:"SkipAfterS,omitempty"`
-	NoJump         int32  `json:"NoJump,omitempty"`
-	Clip           bool   `json:"Clip"`
-	ExecuteOnce    bool   `json:"ExecuteOnce"`
-	SVTA           bool   `json:"SVTA,omitempty"`       // add SVTA2053 signaling to the List MPD
-	SVTARemote     bool   `json:"SVTARemote,omitempty"` // with $remote.tracking instead of inline tracking
-	PrerollS       int    `json:"PrerollS,omitempty"`   // duration of a preroll break (0 = none).
+	AdBreaks               // fixed breaks (offset from AST) or a periodic recurrence
+	AdEndpoint      string `json:"AdEndpoint"`     // path to the ad-decisioning endpoint
+	ResolveOffsetS  int    `json:"ResolveOffsetS"` // earliestResolutionTimeOffset (seconds)
+	SkipAfterS      *int   `json:"SkipAfterS,omitempty"`
+	NoJump          int32  `json:"NoJump,omitempty"`
+	Clip            bool   `json:"Clip"`
+	StartWithOffset bool   `json:"StartWithOffset"`
+	ExecuteOnce     bool   `json:"ExecuteOnce"`
+	SVTA            bool   `json:"SVTA,omitempty"`       // add SVTA2053 signaling to the List MPD
+	SVTARemote      bool   `json:"SVTARemote,omitempty"` // with $remote.tracking instead of inline tracking
+	PrerollS        int    `json:"PrerollS,omitempty"`   // duration of a preroll break (0 = none).
 }
 
 // CreateSGAIConfig parses the value of an "sgai" URL option.
 //
 // Grammar: ( <off>:<dur>[,<off>:<dur>...] | p<period>:<dur> )[;key=val;...]
 // or, for a preroll without other breaks: preroll=<dur>[;key=val;...]
-// keys: skipafter=<s>, nojump=<0|1|2>, clip=<0|1>, once=<0|1>, resolve=<s>, ep=<path>,
-// svta=<0|1|remote>, preroll=<dur>
+// keys: skipafter=<s>, nojump=<0|1|2>, clip=<0|1>, startWithOffset=<0|1>,
+// once=<0|1>, resolve=<s>, ep=<path>, svta=<0|1|remote>, preroll=<dur>
 //
 // Examples: 30:15;skipafter=5;nojump=2  => one 15s break 30s in, skippable after 5s,
 // not skippable by seeking, latest such event wins.
@@ -123,6 +124,15 @@ func CreateSGAIConfig(val string) (*SGAIConfig, error) {
 				cfg.Clip = false
 			default:
 				return nil, fmt.Errorf("sgai clip %q: must be 0 or 1", v)
+			}
+		case "startWithOffset":
+			switch v {
+			case "1", "true":
+				cfg.StartWithOffset = true
+			case "0", "false":
+				cfg.StartWithOffset = false
+			default:
+				return nil, fmt.Errorf("sgai startWithOffset %q: must be 0 or 1", v)
 			}
 		case "once":
 			cfg.ExecuteOnce = v == "1" || v == "true"
@@ -235,9 +245,9 @@ const sgaiPrerollEndEpochS = 4102444800
 // period start, with a duration that runs to 2100-01-01 (see sgaiPrerollEndEpochS), while
 // ReplacePresentation@maxDuration is the preroll duration, as in Annex G.23. Whenever a viewer
 // joins, the playhead is inside the event, so the player executes it when playback starts.
-// The preroll ReplacePresentation always has @clip=false, so that it plays in full, and
-// @executeOnce=true, so that it plays only once, whatever the clip/once options (which apply
-// to the regular breaks only).
+// The preroll ReplacePresentation always has @clip=false and @startWithOffset=false, so that
+// it plays in full from the beginning, and @executeOnce=true, so that it plays only once.
+// The clip, startWithOffset and once options apply to regular breaks only.
 func addSGAIReplaceEvents(mpd *m.MPD, period *m.Period, cfg *ResponseConfig, nowMS int) {
 	if cfg.SGAI == nil {
 		return
@@ -269,10 +279,12 @@ func addSGAIReplaceEvents(mpd *m.MPD, period *m.Period, cfg *ResponseConfig, now
 	for _, b := range all {
 		evDurS := int64(b.durS)
 		clip, executeOnce := cfg.SGAI.Clip, cfg.SGAI.ExecuteOnce
+		startWithOffset := cfg.SGAI.StartWithOffset
 		if cfg.SGAI.PrerollS > 0 && b.id == sgaiPrerollID {
 			evDurS = sgaiPrerollEndEpochS - int64(cfg.StartTimeS)
-			// The preroll must play in full, and only once, wherever the viewer joins.
+			// The preroll must play in full from the beginning, and only once.
 			clip, executeOnce = false, true
+			startWithOffset = false
 		}
 		inner := &m.AlternativeMPDEventType{
 			Uri:                          sgaiAdURI(cfg, b.id, b.durS),
@@ -290,6 +302,7 @@ func addSGAIReplaceEvents(mpd *m.MPD, period *m.Period, cfg *ResponseConfig, now
 			Id:               new(b.id),
 			ReplacePresentation: &m.AlternativeMPDReplaceEventType{
 				Clip:                    new(clip),
+				StartWithOffset:         startWithOffset,
 				AlternativeMPDEventType: inner,
 			},
 		})
