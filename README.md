@@ -609,17 +609,18 @@ Enable it with the `sgai_` URL option, which schedules the breaks:
   Breaks that ended stay in the MPD for one `timeShiftBufferDepth` (`tsbd_`), so a viewer who
   seeks back into one can have it replaced as well.
 - Options are appended with `;key=val`: `skipafter=<s>`, `nojump=<0|1|2>`, `clip=<0|1>`,
-  `once=<0|1>`, `resolve=<s>` (earliest resolution offset), `ep=<path>` (ad endpoint, default
-  `/sgai/ads.mpd`),
-  `svta=<0|1|remote>` (add SVTA2053 ad-creative signaling to the returned ad pod, see
-  [below](#svta2053-ad-creative-signaling)). For example `sgai_p60:20;skipafter=5`.
+  `startWithOffset=<0|1>`, `once=<0|1>`, `resolve=<s>` (earliest resolution offset), `ep=<path>`
+  (ad endpoint, default `/sgai/ads.mpd`), `svta=<0|1|remote>` (add SVTA2053 ad-creative signaling
+  to the returned ad pod, see [below](#svta2053-ad-creative-signaling)).
+  For example `sgai_p60:20;skipafter=5`.
 - Preroll: `preroll=<dur>` adds a Replace event (`id="0"`, ad request `?break=0&dur=<dur>`) at
   `presentationTime="0"`, the period start, with `maxDuration` `<dur>` seconds and a `duration` that
   runs to 2100-01-01T00:00:00Z (Annex G.23). Whenever a viewer joins, the playhead is inside the
   event, so the player executes it once when playback starts. The event is the same in every MPD
-  update. The preroll always has `clip="false"` and `executeOnce="true"`; `clip` and `once` apply
-  only to the regular breaks. Add it to a break list, as in `sgai_p60:20;preroll=10`, or use it
-  alone, as in `sgai_preroll=10`, for a preroll and no other breaks.
+  update. The preroll always has `clip="false"`, `startWithOffset=false` (attribute omitted)
+  and `executeOnce="true"`; `clip`, `startWithOffset` and `once` apply only to regular breaks.
+  Add it to a break list, as in `sgai_p60:20;preroll=10`, or use it alone, as in
+  `sgai_preroll=10`, for a preroll and no other breaks.
 
 The `EventStream` has a `RequestParam` that adds the Annex I player state of every break in it to the
 ad request: `prta_<id>` (execution-delta: how late the break starts, in seconds), `apda_<id>`
