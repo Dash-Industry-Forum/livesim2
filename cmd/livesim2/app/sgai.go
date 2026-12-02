@@ -49,19 +49,18 @@ const (
 
 // SGAIConfig configures Alternative-MPD Replace ad breaks for a live stream.
 type SGAIConfig struct {
-	AdBreaks              // fixed breaks (offset from AST) or a periodic recurrence
-	AdEndpoint     	string `json:"AdEndpoint"`     // path to the ad-decisioning endpoint
-	ResolveOffsetS 	int    `json:"ResolveOffsetS"` // earliestResolutionTimeOffset (seconds)
-	SkipAfterS     	*int   `json:"SkipAfterS,omitempty"`
-	NoJump         	int32  `json:"NoJump,omitempty"`
-	Clip           	bool   `json:"Clip"`
-	StartWithOffset bool	 `json:"StartWithOffset"`
-	ExecuteOnce    	bool   `json:"ExecuteOnce"`
-	SVTA           	bool   `json:"SVTA,omitempty"`       // add SVTA2053 signaling to the List MPD
-	SVTARemote     	bool   `json:"SVTARemote,omitempty"` // with $remote.tracking instead of inline tracking
-	PrerollS       	int    `json:"PrerollS,omitempty"`   // duration of a preroll break (0 = none).
-}}
-
+	AdBreaks               // fixed breaks (offset from AST) or a periodic recurrence
+	AdEndpoint      string `json:"AdEndpoint"`     // path to the ad-decisioning endpoint
+	ResolveOffsetS  int    `json:"ResolveOffsetS"` // earliestResolutionTimeOffset (seconds)
+	SkipAfterS      *int   `json:"SkipAfterS,omitempty"`
+	NoJump          int32  `json:"NoJump,omitempty"`
+	Clip            bool   `json:"Clip"`
+	StartWithOffset bool   `json:"StartWithOffset"`
+	ExecuteOnce     bool   `json:"ExecuteOnce"`
+	SVTA            bool   `json:"SVTA,omitempty"`       // add SVTA2053 signaling to the List MPD
+	SVTARemote      bool   `json:"SVTARemote,omitempty"` // with $remote.tracking instead of inline tracking
+	PrerollS        int    `json:"PrerollS,omitempty"`   // duration of a preroll break (0 = none).
+}
 
 // CreateSGAIConfig parses the value of an "sgai" URL option.
 //
