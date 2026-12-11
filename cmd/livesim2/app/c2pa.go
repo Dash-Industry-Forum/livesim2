@@ -13,10 +13,12 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math/big"
+	"net/http"
 	"slices"
 	"time"
 
@@ -35,16 +37,17 @@ import (
 // media segment with the session key.
 //
 // The claim-signing certificate and key come from the c2pacert and c2pakey options. Without
-// them, livesim2 creates a test CA and end-entity certificate at startup, which validators
-// report as untrusted.
+// them, livesim2 creates a test CA and end-entity certificate at startup (c2paTestCA), which
+// validators report as untrusted.
 //
 // Session keys and manifest IDs are created at startup, so they change when the server
 // restarts and differ between server instances. Serve a stream from a single instance, and
 // have players fetch the init segment again after a restart: segments signed after a restart
 // don't validate against an init segment from before it.
 
-// errC2PADisabled is returned when c2pa_vsi is requested from a server without the c2pa option.
-var errC2PADisabled = errors.New("c2pa_vsi: C2PA is not enabled on this server (c2pa option)")
+// errC2PADisabled is returned when c2pa_vsi or c2pa_seg is requested from a server without
+// the c2pa option.
+var errC2PADisabled = errors.New("c2pa: C2PA is not enabled on this server (c2pa option)")
 
 // errC2PAUnavailable is returned when c2pa_vsi is requested for a representation without a
 // signed init segment and session key.
@@ -75,39 +78,43 @@ type c2paRep struct {
 	signer *c2pavsi.Signer
 }
 
-// newC2PACredentials loads the claim-signing certificate chain and private key from PEM
-// files, or creates test ones if both paths are empty.
-func newC2PACredentials(logger *slog.Logger, certPath, keyPath string) (*c2paCredentials, error) {
-	var (
-		key   crypto.Signer
-		chain []*x509.Certificate
-		err   error
-	)
+// loadC2PAKeyPair loads a claim-signing certificate chain and private key from PEM files. It
+// returns no key if both paths are empty.
+func loadC2PAKeyPair(certPath, keyPath string) (crypto.Signer, []*x509.Certificate, error) {
 	switch {
 	case certPath == "" && keyPath == "":
-		key, chain, err = c2paTestCredentials()
+		return nil, nil, nil
+	case certPath == "" || keyPath == "":
+		return nil, nil, errors.New("c2pacert and c2pakey must be set together")
+	}
+	pair, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("c2pa credentials: %w", err)
+	}
+	key, ok := pair.PrivateKey.(crypto.Signer)
+	if !ok {
+		return nil, nil, errors.New("c2pa credentials: private key cannot sign")
+	}
+	var chain []*x509.Certificate
+	for _, der := range pair.Certificate {
+		cert, err := x509.ParseCertificate(der)
 		if err != nil {
+			return nil, nil, fmt.Errorf("c2pa credentials: %w", err)
+		}
+		chain = append(chain, cert)
+	}
+	return key, chain, nil
+}
+
+// newC2PACredentials returns the claim signer of c2pa_vsi's init segments: key and chain if
+// key is set, otherwise a new ES256 key with a certificate from the test CA.
+func newC2PACredentials(logger *slog.Logger, key crypto.Signer, chain []*x509.Certificate, ca *c2paTestCA) (*c2paCredentials, error) {
+	if key == nil {
+		var err error
+		if key, chain, err = ca.es256Credentials(); err != nil {
 			return nil, fmt.Errorf("c2pa test credentials: %w", err)
 		}
 		logger.Info("C2PA: signing init segments with a generated test certificate")
-	case certPath == "" || keyPath == "":
-		return nil, errors.New("c2pacert and c2pakey must be set together")
-	default:
-		pair, err := tls.LoadX509KeyPair(certPath, keyPath)
-		if err != nil {
-			return nil, fmt.Errorf("c2pa credentials: %w", err)
-		}
-		var ok bool
-		if key, ok = pair.PrivateKey.(crypto.Signer); !ok {
-			return nil, errors.New("c2pa credentials: private key cannot sign")
-		}
-		for _, der := range pair.Certificate {
-			cert, err := x509.ParseCertificate(der)
-			if err != nil {
-				return nil, fmt.Errorf("c2pa credentials: %w", err)
-			}
-			chain = append(chain, cert)
-		}
 	}
 	signer, err := c2pa.NewSigner(key, chain, c2pa.WithClaimGenerator("livesim2", internal.Version()))
 	if err != nil {
@@ -116,54 +123,90 @@ func newC2PACredentials(logger *slog.Logger, certPath, keyPath string) (*c2paCre
 	return &c2paCredentials{signer: signer, leaf: chain[0]}, nil
 }
 
-// c2paTestCredentials creates an ES256 test CA and an end-entity certificate it issued that
-// meet the C2PA certificate profile, and returns the end-entity key and the chain. The
-// end-entity certificate has the id-kp-emailProtection EKU, as c2pa-rs's sample certificates
-// do, which validators accept for claim signing.
-func c2paTestCredentials() (crypto.Signer, []*x509.Certificate, error) {
-	now := time.Now()
-	newCert := func(tmpl, parent *x509.Certificate, pub, signer any) (*x509.Certificate, error) {
-		serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 64))
-		if err != nil {
-			return nil, err
-		}
-		tmpl.SerialNumber = serial
-		tmpl.NotBefore = now.Add(-time.Hour)
-		tmpl.NotAfter = now.Add(c2paValidityAfterStart + 24*time.Hour)
-		der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, pub, signer)
-		if err != nil {
-			return nil, err
-		}
-		return x509.ParseCertificate(der)
+// c2paTestCAPath serves the test CA, for validators to use as a trust anchor.
+const c2paTestCAPath = "/c2pa/testca.pem"
+
+// c2paTestCAHandlerFunc serves the test CA as PEM. Validators that have it as a trust anchor
+// report the test-signed manifests of c2pa_vsi and c2pa_seg as trusted.
+func (s *Server) c2paTestCAHandlerFunc(w http.ResponseWriter, _ *http.Request) {
+	if s.assetMgr.c2paCA == nil {
+		http.Error(w, errC2PADisabled.Error(), http.StatusNotFound)
+		return
 	}
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	w.Header().Set("Content-Type", "application/x-pem-file")
+	if err := pem.Encode(w, &pem.Block{Type: "CERTIFICATE", Bytes: s.assetMgr.c2paCA.cert.Raw}); err != nil {
+		slog.Default().Error("c2pa test CA", "err", err)
+	}
+}
+
+// c2paTestCA is the ES256 test CA that livesim2 creates at startup when C2PA is enabled. It
+// issues the test claim-signing certificates of both c2pa_vsi and c2pa_seg, which validators
+// report as untrusted unless they have the CA as a trust anchor.
+type c2paTestCA struct {
+	key  *ecdsa.PrivateKey
+	cert *x509.Certificate
+}
+
+func newC2PATestCA() (*c2paTestCA, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	caTmpl := &x509.Certificate{
+	tmpl := &x509.Certificate{
 		Subject:               pkix.Name{Organization: []string{"livesim2"}, CommonName: "livesim2 C2PA test CA"},
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 		BasicConstraintsValid: true,
 		IsCA:                  true,
 	}
-	ca, err := newCert(caTmpl, caTmpl, &caKey.PublicKey, caKey)
-	if err != nil {
-		return nil, nil, err
+	ca := &c2paTestCA{key: key}
+	if ca.cert, err = ca.create(tmpl, tmpl, &key.PublicKey); err != nil {
+		return nil, err
 	}
+	return ca, nil
+}
+
+// create makes a certificate from tmpl, valid from an hour before now until a day after the
+// session keys expire, signed by the CA as parent.
+func (ca *c2paTestCA) create(tmpl, parent *x509.Certificate, pub crypto.PublicKey) (*x509.Certificate, error) {
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 64))
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	tmpl.SerialNumber = serial
+	tmpl.NotBefore = now.Add(-time.Hour)
+	tmpl.NotAfter = now.Add(c2paValidityAfterStart + 24*time.Hour)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, pub, ca.key)
+	if err != nil {
+		return nil, err
+	}
+	return x509.ParseCertificate(der)
+}
+
+// issue returns an end-entity certificate for pub that meets the C2PA certificate profile. It
+// has the id-kp-emailProtection EKU, as c2pa-rs's sample certificates do, which validators
+// accept for claim signing.
+func (ca *c2paTestCA) issue(pub crypto.PublicKey, commonName string) (*x509.Certificate, error) {
+	return ca.create(&x509.Certificate{
+		Subject:               pkix.Name{Organization: []string{"livesim2"}, CommonName: commonName},
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection},
+		BasicConstraintsValid: true,
+	}, ca.cert, pub)
+}
+
+// es256Credentials returns a new ES256 key and its certificate chain: the end-entity
+// certificate and the CA.
+func (ca *c2paTestCA) es256Credentials() (crypto.Signer, []*x509.Certificate, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, nil, err
 	}
-	leaf, err := newCert(&x509.Certificate{
-		Subject:               pkix.Name{Organization: []string{"livesim2"}, CommonName: "livesim2 C2PA test signer"},
-		KeyUsage:              x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection},
-		BasicConstraintsValid: true,
-	}, ca, &key.PublicKey, caKey)
+	leaf, err := ca.issue(&key.PublicKey, "livesim2 C2PA test signer")
 	if err != nil {
 		return nil, nil, err
 	}
-	return key, []*x509.Certificate{leaf, ca}, nil
+	return key, []*x509.Certificate{leaf, ca.cert}, nil
 }
 
 // signC2PAInit signs the representation's init segment with a new session key, so that
@@ -223,9 +266,16 @@ func signC2PASegment(seg *mp4.MediaSegment, meta segMeta) ([]byte, error) {
 	return meta.rep.c2pa.signer.SignSegment(seg, uint64(meta.newNr), meta.timescale, meta.newDur)
 }
 
-// verifyC2PAConfig rejects options c2pa_vsi can't be combined with yet.
+// verifyC2PAConfig rejects options c2pa_vsi and c2pa_seg can't be combined with yet.
 func verifyC2PAConfig(cfg *ResponseConfig) error {
-	if !cfg.C2PAVSI {
+	switch {
+	case cfg.C2PAVSI && cfg.C2PASeg:
+		return errors.New("c2pa: choose one method, c2pa_vsi or c2pa_seg")
+	case cfg.C2PAAlg != "" && !cfg.C2PASeg:
+		return errors.New("c2paalg needs c2pa_seg")
+	case cfg.C2PASeg:
+		return verifyC2PASegConfig(cfg)
+	case !cfg.C2PAVSI:
 		return nil
 	}
 	switch {

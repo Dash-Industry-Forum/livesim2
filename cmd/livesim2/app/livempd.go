@@ -371,6 +371,15 @@ func LiveMPD(a *asset, mpdName string, cfg *ResponseConfig, drmCfg *drm.DrmConfi
 				})
 		}
 
+		if cfg.C2PASeg && (as.ContentType == "video" || as.ContentType == "audio") {
+			// Per-segment manifests need no MPD signalling, but encrypted content isn't signed.
+			for _, rep := range as.Representations {
+				if rd, ok := a.Reps[rep.Id]; ok && rd.PreEncrypted {
+					return nil, errC2PASegEncrypted
+				}
+			}
+		}
+
 		if cfg.C2PAVSI && (as.ContentType == "video" || as.ContentType == "audio") {
 			// Every representation needs a signed init segment and session key.
 			for _, rep := range as.Representations {

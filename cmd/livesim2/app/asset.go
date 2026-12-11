@@ -46,7 +46,9 @@ type assetMgr struct {
 	repDataDir          string
 	writeRepData        bool
 	writeMissingRepData bool
-	c2pa                *c2paCredentials // signs init segments for c2pa_vsi; nil disables it
+	c2pa                *c2paCredentials    // signs init segments for c2pa_vsi; nil disables it
+	c2paSeg             *c2paSegCredentials // signs segments for c2pa_seg; nil disables it
+	c2paCA              *c2paTestCA         // issues the test certificates of c2pa and c2paSeg
 }
 
 // findAsset finds the asset by matching the uri with all assets paths.
