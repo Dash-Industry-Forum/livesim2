@@ -103,7 +103,7 @@ func (s *Server) livesimHandlerFunc(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, errHT.Error(), errHT.statusCode)
 		return
 	}
-	if cfg.C2PAVSI && s.assetMgr.c2pa == nil {
+	if (cfg.C2PAVSI && s.assetMgr.c2pa == nil) || (cfg.C2PASeg && s.assetMgr.c2paSeg == nil) {
 		http.Error(w, errC2PADisabled.Error(), http.StatusBadRequest)
 		return
 	}
@@ -118,6 +118,15 @@ func (s *Server) livesimHandlerFunc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg.SetHost(s.Cfg.Host, r)
+	if cfg.C2PASeg {
+		stream, err := s.assetMgr.c2paSeg.stream(cfg, a)
+		if err != nil {
+			log.Error("c2pa_seg stream", "err", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		cfg.c2paStream = stream
+	}
 	switch filepath.Ext(r.URL.Path) {
 	case ".mpd":
 		if !checkQuery(cfg.Query, r.URL) {
@@ -144,7 +153,8 @@ func (s *Server) livesimHandlerFunc(w http.ResponseWriter, r *http.Request) {
 		err := writeLiveMPD(log, w, cfg, s.Cfg.DrmCfg, a, mpdName, nowMS)
 		if err != nil {
 			if errors.Is(err, errCC608AlreadyCaptioned) || errors.Is(err, errCC608Unsupported) ||
-				errors.Is(err, errC2PAUnavailable) || errors.Is(err, errCannotEncrypt) {
+				errors.Is(err, errC2PAUnavailable) || errors.Is(err, errC2PASegEncrypted) ||
+				errors.Is(err, errCannotEncrypt) {
 				log.Info("liveMPD rejected", "err", err)
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
@@ -214,7 +224,7 @@ func (s *Server) livesimHandlerFunc(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Not Found", http.StatusNotFound)
 				return
 			case errors.Is(err, errCC608AlreadyCaptioned), errors.Is(err, errCC608Unsupported),
-				errors.Is(err, errC2PAUnavailable):
+				errors.Is(err, errC2PAUnavailable), errors.Is(err, errC2PASegEncrypted):
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			case errors.As(err, &tooEarly):

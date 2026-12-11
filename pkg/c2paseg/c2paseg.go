@@ -16,6 +16,9 @@
 // An init segment gets a manifest whose c2pa.hash.bmff.v3 covers its moov box, in a uuid box
 // right after ftyp.
 //
+// For chunked delivery, a [SegmentSigner] hashes a media segment while it is sent and makes a
+// manifest box to send after the segment's last mdat. That placement is experimental.
+//
 // A live segment can be built at any time, in any order and on any server instance, so
 // [Stream] derives everything that would otherwise need state or randomness from a secret
 // with HMAC-SHA256: the manifest IDs (UUID v4, as C2PA 2.5, 9.1 requires, which a keyed hash
@@ -83,11 +86,22 @@ type StreamConfig struct {
 	DigitalSourceType string
 }
 
-// Stream signs the init and media segments of one live stream.
+// Stream signs the init and media segments of one live stream. It keeps no state between
+// segments, so it is cheap to make one per request.
 type Stream struct {
 	cfg StreamConfig
 	enc cbor.EncMode
 }
+
+// coreDetEnc encodes claims and assertions with the Core Deterministic Encoding of RFC 8949,
+// 4.2.1, which C2PA 2.5, 10.1 requires.
+var coreDetEnc = func() cbor.EncMode {
+	enc, err := cbor.CoreDetEncOptions().EncMode()
+	if err != nil {
+		panic(err) // the options are fixed, so this cannot happen
+	}
+	return enc
+}()
 
 // NewStream returns a Stream for cfg.
 func NewStream(cfg StreamConfig) (*Stream, error) {
@@ -103,12 +117,7 @@ func NewStream(cfg StreamConfig) (*Stream, error) {
 	case cfg.DigitalSourceType == "":
 		return nil, errors.New("digitalSourceType is required")
 	}
-	// C2PA 2.5, 10.1: claims use the Core Deterministic Encoding of RFC 8949, 4.2.1.
-	enc, err := cbor.CoreDetEncOptions().EncMode()
-	if err != nil {
-		return nil, err
-	}
-	return &Stream{cfg: cfg, enc: enc}, nil
+	return &Stream{cfg: cfg, enc: coreDetEnc}, nil
 }
 
 // derive returns HMAC-SHA256(secret, kind, stream ID, representation ID, n), each string
@@ -214,9 +223,18 @@ func (s *Stream) SignSegment(repID string, seg []byte, seqNr uint64, chainStart 
 	if err := checkRelativeOffsets(roots); err != nil {
 		return nil, err
 	}
-	actions, err := s.actions(s.cfg.DigitalSourceType)
+	spec, err := s.segmentSpec(repID, seqNr, chainStart)
 	if err != nil {
 		return nil, err
+	}
+	return s.sign(seg, insertAt, spec)
+}
+
+// segmentSpec returns the manifest of a media segment, without its hash.
+func (s *Stream) segmentSpec(repID string, seqNr uint64, chainStart bool) (manifestSpec, error) {
+	actions, err := s.actions(s.cfg.DigitalSourceType)
+	if err != nil {
+		return manifestSpec{}, err
 	}
 	live := map[string]any{
 		"sequenceNumber":   seqNr,
@@ -225,23 +243,22 @@ func (s *Stream) SignSegment(repID string, seg []byte, seqNr uint64, chainStart 
 	}
 	if !chainStart {
 		if seqNr == 0 {
-			return nil, errors.New("segment 0 has no previous segment")
+			return manifestSpec{}, errors.New("segment 0 has no previous segment")
 		}
 		live["previousManifestId"] = s.ManifestID(repID, seqNr-1)
 	}
 	liveCBOR, err := s.enc.Marshal(live)
 	if err != nil {
-		return nil, err
+		return manifestSpec{}, err
 	}
-	spec := manifestSpec{
+	return manifestSpec{
 		label:      s.ManifestID(repID, seqNr),
 		instanceID: "urn:uuid:" + uuidV4(s.derive("instance", repID, seqNr)),
 		saltKind:   "salt",
 		repID:      repID,
 		n:          seqNr,
 		assertions: []assertion{{LabelActions, actions}, {LabelLiveSegment, liveCBOR}},
-	}
-	return s.sign(seg, insertAt, spec)
+	}, nil
 }
 
 func (s *Stream) actions(digitalSourceType string) ([]byte, error) {
