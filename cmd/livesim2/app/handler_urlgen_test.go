@@ -463,6 +463,18 @@ func TestCreateURLC2PA(t *testing.T) {
 			wantErr: "c2pa_vsi cannot be combined with generated time subtitles"},
 		{desc: "with inbandps", params: map[string]string{"c2pa": "vsi", "inbandps": "on"},
 			wantErr: "c2pa_vsi cannot be combined with inbandps"},
+		{desc: "seg", params: map[string]string{"c2pa": "seg"}, wantInURL: "/livesim2/c2pa_seg/testpic_2s/Manifest.mpd"},
+		{desc: "seg with es256", params: map[string]string{"c2pa": "seg", "c2paalg": "es256"},
+			wantInURL: "/livesim2/c2pa_seg/c2paalg_es256/testpic_2s/Manifest.mpd"},
+		{desc: "seg with inbandps and time subtitles",
+			params:    map[string]string{"c2pa": "seg", "inbandps": "on", "timesubswvtt": "en"},
+			wantInURL: "/c2pa_seg/testpic_2s/Manifest.mpd"},
+		{desc: "vsi ignores the algorithm", params: map[string]string{"c2pa": "vsi", "c2paalg": "es256"},
+			wantInURL: "/livesim2/c2pa_vsi/testpic_2s/Manifest.mpd"},
+		{desc: "seg with unknown algorithm", params: map[string]string{"c2pa": "seg", "c2paalg": "mldsa44"},
+			wantErr: "c2paalg: unknown algorithm \"mldsa44\""},
+		{desc: "seg with chunks", params: map[string]string{"c2pa": "seg", "chunkdur": "0.5"},
+			wantInURL: "/c2pa_seg/testpic_2s/Manifest.mpd"},
 	}
 	for _, c := range cases {
 		t.Run(c.desc, func(t *testing.T) {

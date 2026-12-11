@@ -68,14 +68,18 @@ type ServerConfig struct {
 	PlayURL    string         `json:"playurl"`
 	DrmCfgFile string         `json:"drmcfgfile"`
 	DrmCfg     *drm.DrmConfig `json:"drmcfg"`
-	// C2PA enables the experimental c2pa_vsi URL option. Off by default, since it signs every
-	// clear audio and video init segment at startup.
+	// C2PA enables the experimental c2pa_vsi and c2pa_seg URL options. Off by default, since it
+	// signs every clear audio and video init segment at startup.
 	C2PA bool `json:"c2pa"`
 	// C2PACertPath and C2PAKeyPath are PEM files with the certificate chain and private key
-	// that sign C2PA manifests in init segments (c2pa_vsi). If both are empty, livesim2
-	// creates a test certificate at startup.
+	// that sign C2PA manifests: the init segments of c2pa_vsi, and the segments of c2pa_seg
+	// with the key's algorithm. If both are empty, livesim2 creates test certificates at
+	// startup.
 	C2PACertPath string `json:"c2pacert"`
 	C2PAKeyPath  string `json:"c2pakey"`
+	// C2PASeed is the secret that c2pa_seg derives its manifest IDs from. If empty, livesim2
+	// draws a random one at startup, so the IDs change when it restarts.
+	C2PASeed string `json:"c2paseed"`
 	// SgaiDemoDir is a directory with the SGAI demo page (index.html), served at /sgai/demo/.
 	// Empty means no demo page. The files are served from disk, not embedded.
 	SgaiDemoDir string `json:"sgaidemodir"`
@@ -149,10 +153,13 @@ func LoadConfig(args []string, cwd string) (*ServerConfig, error) {
 	f.String("playurl", k.String("playurl"), "URL template to play mpd. %s will be replaced by MPD URL")
 	f.String("drmcfgfile", k.String("drmcfgfile"), "DRM config file path")
 	f.Bool("c2pa", k.Bool("c2pa"),
-		"Experimental: enable C2PA live media signing (the c2pa_vsi URL option). Signs every clear audio and video init segment at startup")
+		"Experimental: enable C2PA live media signing (the c2pa_vsi and c2pa_seg URL options). "+
+			"Signs every clear audio and video init segment at startup")
 	f.String("c2pacert", k.String("c2pacert"),
 		"C2PA claim-signing certificate chain (PEM), with --c2pa. Default: a generated test certificate")
 	f.String("c2pakey", k.String("c2pakey"), "C2PA claim-signing private key (PEM), with --c2pa")
+	f.String("c2paseed", k.String("c2paseed"),
+		"C2PA secret for the manifest IDs of c2pa_seg, with --c2pa. Default: random at startup")
 	f.String("sgaidemodir", k.String("sgaidemodir"),
 		"directory with the SGAI demo page (e.g. web/sgai-demo), served at /sgai/demo/. Empty: no demo page")
 
@@ -188,6 +195,9 @@ func LoadConfig(args []string, cwd string) (*ServerConfig, error) {
 	}
 	if !k.Bool("c2pa") && (k.String("c2pacert") != "" || k.String("c2pakey") != "") {
 		return nil, fmt.Errorf("c2pacert and c2pakey need the c2pa option")
+	}
+	if !k.Bool("c2pa") && k.String("c2paseed") != "" {
+		return nil, fmt.Errorf("c2paseed needs the c2pa option")
 	}
 
 	// Make vodPath absolute in case it is not already

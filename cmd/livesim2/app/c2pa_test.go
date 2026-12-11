@@ -194,7 +194,9 @@ func TestC2PAVSIWithSCTE35(t *testing.T) {
 // TestC2PACredentials checks loading the claim-signing certificate and key from PEM files.
 func TestC2PACredentials(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
-	key, chain, err := c2paTestCredentials()
+	ca, err := newC2PATestCA()
+	require.NoError(t, err)
+	key, chain, err := ca.es256Credentials()
 	require.NoError(t, err)
 	dir := t.TempDir()
 	var certPEM []byte
@@ -207,11 +209,13 @@ func TestC2PACredentials(t *testing.T) {
 	require.NoError(t, os.WriteFile(certPath, certPEM, 0o600))
 	require.NoError(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0o600))
 
-	creds, err := newC2PACredentials(logger, certPath, keyPath)
+	loadedKey, loadedChain, err := loadC2PAKeyPair(certPath, keyPath)
+	require.NoError(t, err)
+	creds, err := newC2PACredentials(logger, loadedKey, loadedChain, ca)
 	require.NoError(t, err)
 	assert.Equal(t, chain[0].Raw, creds.leaf.Raw)
 
-	_, err = newC2PACredentials(logger, certPath, "")
+	_, _, err = loadC2PAKeyPair(certPath, "")
 	assert.ErrorContains(t, err, "must be set together")
 }
 

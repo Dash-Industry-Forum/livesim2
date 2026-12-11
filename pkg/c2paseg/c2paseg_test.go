@@ -599,3 +599,81 @@ func TestExternalSegments(t *testing.T) {
 		t.Logf("%s: %v, %d-byte box, time-stamped %v, %s", filepath.Base(f), m.Algorithm, m.BoxSize, m.TimeStamped, seg)
 	}
 }
+
+// TestSegmentSigner checks the manifest box after the last mdat: written in pieces of any
+// size, the segment hashes as bmffHash hashes it, and the signed segment verifies and chains
+// with segments signed by SignSegment.
+func TestSegmentSigner(t *testing.T) {
+	ca := newTestCA(t)
+	st := newTestStream(t, newTestSigner(t, ca, "ed25519", false), "trailing")
+	tr := readRaw(t, "V300")
+	validator := StreamValidator{Options: VerifyOptions{Roots: ca.pool}}
+	for i, seg := range tr.segs {
+		var signed []byte
+		if i == 1 { // the middle segment has its box at the front, the others at the end
+			var err error
+			signed, err = st.SignSegment("V300", seg, tr.seqNr[i], false)
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			w, err := st.NewSegmentSigner("V300", tr.seqNr[i], false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for rest, size := seg, 1; len(rest) > 0; size = size*3 + 1 { // pieces of 1, 4, 13, ... bytes
+				n := min(size, len(rest))
+				if _, err := w.Write(rest[:n]); err != nil {
+					t.Fatal(err)
+				}
+				rest = rest[n:]
+			}
+			box, err := w.ManifestBox()
+			if err != nil {
+				t.Fatal(err)
+			}
+			signed = append(slices.Clone(seg), box...)
+			want, err := bmffHash(signed, requiredExclusions(), "sha256")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := w.h.Sum(nil); !bytes.Equal(got, want) {
+				t.Errorf("segment %d: streamed hash differs from bmffHash", tr.seqNr[i])
+			}
+		}
+		m, err := validator.Validate(signed)
+		if err != nil {
+			t.Fatalf("segment %d: %v", tr.seqNr[i], err)
+		}
+		if m.ID != st.ManifestID("V300", tr.seqNr[i]) {
+			t.Errorf("segment %d: manifest ID %s", tr.seqNr[i], m.ID)
+		}
+	}
+}
+
+func TestSegmentSignerRejects(t *testing.T) {
+	ca := newTestCA(t)
+	st := newTestStream(t, newTestSigner(t, ca, "ed25519", false), "trailing")
+	seg := readRaw(t, "V300").segs[0]
+	if _, err := st.NewSegmentSigner("V300", 0, false); err == nil {
+		t.Error("segment 0 without chain start")
+	}
+	w, _ := st.NewSegmentSigner("V300", 5, false)
+	if _, err := w.ManifestBox(); err == nil {
+		t.Error("nothing written")
+	}
+	if _, err := w.Write(seg[:len(seg)-1]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.ManifestBox(); err == nil {
+		t.Error("the segment ends inside a box")
+	}
+	w, _ = st.NewSegmentSigner("V300", 5, false)
+	if _, err := w.Write([]byte{0, 0, 0, 0, 'f', 'r', 'e', 'e'}); err == nil {
+		t.Error("a box of size 0")
+	}
+	w, _ = st.NewSegmentSigner("V300", 5, false)
+	if _, err := w.Write([]byte{0, 0, 0, 4, 'f', 'r', 'e', 'e'}); err == nil {
+		t.Error("a box smaller than its header")
+	}
+}

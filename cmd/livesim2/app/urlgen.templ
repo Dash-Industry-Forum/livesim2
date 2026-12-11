@@ -324,7 +324,7 @@ templ urlgenPage(d urlGenData) {
 					<details>
 						<summary>In-band parameter sets...</summary>
 						<label for="inbandps">
-							Signal avc1 and hvc1 video as avc3 and hev1, and add the parameter sets of the init segment in front of the slices of each IDR or IRAP picture that lacks them. Not for pre-encrypted assets or C2PA signing.
+							Signal avc1 and hvc1 video as avc3 and hev1, and add the parameter sets of the init segment in front of the slices of each IDR or IRAP picture that lacks them. Not for pre-encrypted assets or C2PA VSI signing.
 							<input type="checkbox" id="inbandps" name="inbandps" checked?={ d.InbandPS }/>
 						</label>
 					</details>
@@ -332,10 +332,18 @@ templ urlgenPage(d urlGenData) {
 						<details>
 							<summary>C2PA signing (experimental)...</summary>
 							<label for="c2pa">
-								Sign the live stream with C2PA. Not with encryption, chunked low-latency delivery, generated time subtitles or in-band parameter sets.
+								Sign the live stream with C2PA. Not with encryption or partial segments (ssras). VSI is also not for chunked low-latency delivery, generated time subtitles or in-band parameter sets. With chunks, a per-segment manifest comes after the segment's last mdat (experimental).
 								<select id="c2pa" name="c2pa">
 									for _, m := range d.C2PAMethods {
 										<option value={ m.Name } selected?={ m.Selected }>{ m.Desc }</option>
+									}
+								</select>
+							</label>
+							<label for="c2paalg">
+								Signing algorithm of the per-segment manifests.
+								<select id="c2paalg" name="c2paalg">
+									for _, a := range d.C2PAAlgs {
+										<option value={ a.Name } selected?={ a.Selected }>{ a.Desc }</option>
 									}
 								</select>
 							</label>

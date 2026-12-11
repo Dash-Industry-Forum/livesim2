@@ -150,9 +150,10 @@ A complete list of parameters, and their access
 via the command line looks like:
 
 ```sh
-  --c2pa                     Experimental: enable C2PA live media signing (the c2pa_vsi URL option). Signs every clear audio and video init segment at startup
+  --c2pa                     Experimental: enable C2PA live media signing (the c2pa_vsi and c2pa_seg URL options). Signs every clear audio and video init segment at startup
   --c2pacert string          C2PA claim-signing certificate chain (PEM), with --c2pa. Default: a generated test certificate
   --c2pakey string           C2PA claim-signing private key (PEM), with --c2pa
+  --c2paseed string          C2PA secret for the manifest IDs of c2pa_seg, with --c2pa. Default: random at startup
   --certpath string          path to TLS certificate file (for HTTPS). Use domains instead if possible
   --cfg string               path to a JSON config file
   --domains string           One or more DNS domains (comma-separated) for auto certificate from Let's Encrypt
@@ -902,23 +903,55 @@ Period.
 ## C2PA live media signing (experimental)
 
 livesim2 can sign live streams with [C2PA](https://c2pa.org) content credentials, so that a client
-can check that every segment comes from the signer of the stream.
+can check that every segment comes from the signer of the stream. It supports both live video
+methods of C2PA 2.5: Verifiable Segment Info (`c2pa_vsi`) and per-segment manifests (`c2pa_seg`).
 
-- Start the server with `--c2pa`. When it loads the assets, it signs the init segment of each clear
-  audio and video representation with a C2PA manifest, whose `c2pa.session-keys` assertion
-  announces a new Ed25519 session key for that representation.
+Both need a server started with `--c2pa`. `--c2pacert` and `--c2pakey` give the claim-signing
+certificate chain and private key (PEM). Without them, livesim2 creates a test CA and test
+certificates at startup, which validators report as untrusted unless they get the test CA as a
+trust anchor. livesim2 serves it at `/c2pa/testca.pem`. The `/urlgen/` page shows the C2PA settings
+only on a server with `--c2pa`.
+
+### Verifiable Segment Info (`c2pa_vsi`)
+
+- When the server loads the assets, it signs the init segment of each clear audio and video
+  representation with a C2PA manifest, whose `c2pa.session-keys` assertion announces a new Ed25519
+  session key for that representation.
 - Add `c2pa_vsi` to the URL, as in `/livesim2/c2pa_vsi/testpic_2s/Manifest.mpd`. The signed init
   segments are served, and each media segment gets a C2PA Verifiable Segment Info (VSI) `emsg` box
   (scheme `urn:c2pa:verifiable-segment-info`, value `fseg`) signed with the session key. The MPD
   announces it with an `InbandEventStream`.
-- `--c2pacert` and `--c2pakey` give the claim-signing certificate chain and private key (PEM).
-  Without them, livesim2 creates a test CA and certificate at startup, which validators report as
-  untrusted.
 - The session keys are new at every start and differ between server instances, so serve a stream
   from one instance, and fetch the init segment again after a restart.
 - `c2pa_vsi` cannot be combined with encryption (`drm_`, `eccp_`), chunked low-latency delivery
-  (`chunkdur_`, `ssras_`), generated time subtitles or `inbandps_1`, and needs a server started
-  with `--c2pa`. The `/urlgen/` page shows the C2PA settings only on such a server.
+  (`chunkdur_`, `ssras_`), generated time subtitles or `inbandps_1`.
+
+### Per-segment manifests (`c2pa_seg`)
+
+- Add `c2pa_seg` to the URL, as in `/livesim2/c2pa_seg/testpic_2s/Manifest.mpd`. Each clear audio
+  and video init and media segment gets its own C2PA manifest, in a `uuid` box after the `styp`
+  (C2PA 2.5 §15.4). A media segment's manifest has a `c2pa.hash.bmff.v3` hash of the segment and a
+  `c2pa.livevideo.segment` assertion with the segment number as `sequenceNumber`, and the manifest
+  ID of the segment before it as `previousManifestId`. The MPD is unchanged.
+- The chains are per representation. The segment at the `availabilityStartTime` starts the chain
+  and has no `previousManifestId`.
+- livesim2 derives the manifest IDs from a secret, the stream and the segment number, so every
+  segment is signed on request, in any order and on any server instance. `--c2paseed` sets the
+  secret; without it, livesim2 draws a random one at startup, and the IDs change when it restarts.
+- The `streamId` is the URL path of the stream's MPD directory, such as
+  `/livesim2/c2pa_seg/testpic_2s`, without the content-steering options `cdn_` and `sid_`.
+- `c2paalg_<alg>` chooses the signing algorithm: `ed25519` (default), `es256` or `ps256`, each with
+  its own test certificate. A `--c2pakey` key signs for its own algorithm.
+- The response header `Server-Timing: c2pa;dur=<ms>` gives the time it took to sign, except for
+  chunked segments.
+- With chunked low-latency delivery (`chunkdur_`), each chunk is sent as soon as it is ready, and
+  the manifest box comes after the segment's last `mdat`, where no hashed box follows it. This
+  placement is an experiment: C2PA 2.5 puts the box before the first `mdat`, and CMAF has no place
+  for a box after the last fragment of a segment (see
+  [c2pa-org/specifications#134](https://github.com/c2pa-org/specifications/issues/134)). The
+  pinned c2patool of the reference setup accepts it.
+- `c2pa_seg` cannot be combined with encryption (`drm_`, `eccp_`) or partial segments (`ssras_`)
+  yet.
 
 ## DASH Content Steering
 

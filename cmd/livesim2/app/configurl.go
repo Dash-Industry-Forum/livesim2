@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Dash-Industry-Forum/livesim2/pkg/c2paseg"
 )
 
 type liveMPDType int
@@ -139,6 +141,9 @@ type ResponseConfig struct {
 	CC608                        *CC608Config         `json:"CC608,omitempty"`
 	InbandPS                     bool                 `json:"InbandPS,omitempty"` // avc3/hev1 with in-band parameter sets
 	C2PAVSI                      bool                 `json:"C2PAVSI,omitempty"`
+	C2PASeg                      bool                 `json:"C2PASeg,omitempty"`
+	C2PAAlg                      string               `json:"C2PAAlg,omitempty"` // c2paalg_ of c2pa_seg; "" for the default
+	c2paStream                   *c2paseg.Stream      // signer of c2pa_seg, set by the handler
 	Host                         string               `json:"Host,omitempty"`
 	PatchTTL                     int                  `json:"Patch,omitempty"`
 	DRM                          string               `json:"DRM,omitempty"` // Includes ECCP as eccp-cbcs or eccp-cenc
@@ -479,11 +484,20 @@ cfgLoop:
 			default:
 				sc.err = fmt.Errorf("inbandps: value %q is not 0 or 1", val)
 			}
-		case "c2pa": // C2PA live media signing: vsi (Verifiable Segment Info)
-			if val != "vsi" {
-				sc.err = fmt.Errorf("c2pa: unknown method %q (supported: vsi)", val)
+		case "c2pa": // C2PA live media signing: vsi (Verifiable Segment Info) or seg (per-segment manifests)
+			switch val {
+			case "vsi":
+				cfg.C2PAVSI = true
+			case "seg":
+				cfg.C2PASeg = true
+			default:
+				sc.err = fmt.Errorf("c2pa: unknown method %q (supported: vsi, seg)", val)
 			}
-			cfg.C2PAVSI = true
+		case "c2paalg": // signing algorithm of c2pa_seg
+			if !slices.Contains(c2paSegAlgs, val) {
+				sc.err = fmt.Errorf("c2paalg: unknown algorithm %q (supported: %s)", val, strings.Join(c2paSegAlgs, ", "))
+			}
+			cfg.C2PAAlg = val
 		case "statuscode":
 			cfg.SegStatusCodes = sc.ParseSegStatusCodes(key, val)
 		case "traffic":
