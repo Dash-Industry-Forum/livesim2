@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   encoder input time of its first frame, and signals it in the MPD. CMAF ingest sends the boxes by default (#442)
 - Experimental C2PA per-segment manifests: URL options `c2pa_seg` and `c2paalg_` (Ed25519, ES256, PS256), server option
   `--c2paseed`, and the test CA at `/c2pa/testca.pem`. With `chunkdur_`, the manifest box follows the last chunk.
+- `--c2pademodir` serves a C2PA demo page at `/c2pa/demo/` (source in `web/c2pa-demo/`): one live stream signed with
+  `c2pa_vsi` and `c2pa_seg`, checked segment by segment in two dash.js players. VSI segments get `Server-Timing` too.
 
 ### Changed
 

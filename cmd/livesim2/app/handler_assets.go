@@ -19,6 +19,7 @@ type assetsInfo struct {
 	Assets   []*assetInfo
 	C2PA     bool // the server signs with C2PA (--c2pa), so the c2pa_ URL option works
 	SgaiDemo bool // the server serves the SGAI demo page (--sgaidemodir)
+	C2PADemo bool // the server serves the C2PA demo page (--c2pademodir)
 }
 
 type assetInfo struct {
