@@ -21,14 +21,22 @@
     #notice { color: #fc6; }
     /* The two cells share their rows (subgrid), so the videos and tables line up. */
     .row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; padding: 12px; }
-    .cell { min-width: 0; display: grid; grid-row: span 7; grid-template-rows: subgrid; row-gap: 6px;
+    .cell { min-width: 0; display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 6px;
             align-content: start; }
     .who { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 14px; }
     .who .name { font-size: 16px; font-weight: 700; }
     .who select { background: #222; color: var(--text); border: 1px solid #555; border-radius: 3px; }
     .what { margin: 0; font-size: 13px; color: var(--muted); min-height: 2.6em; }
+    .screen { position: relative; }
     video { width: 100%; aspect-ratio: 16/9; display: block; background: #000; }
-    .playing { font-size: 13px; color: var(--muted); }
+    /* The latency and the signer, as an overlay in the top right corner of the video. */
+    .playing { position: absolute; top: 8px; right: 8px; max-width: calc(100% - 16px); display: flex;
+               flex-direction: column; padding: 4px 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.65);
+               pointer-events: none; }
+    .playing[hidden] { display: none; }
+    .playing .latency { font-size: 18px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+    .playing .signer { font-size: 12px; color: #ddd; white-space: nowrap; overflow: hidden;
+                       text-overflow: ellipsis; }
     table.stats { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
     table.stats th, table.stats td { padding: 3px 10px 3px 0; text-align: right; white-space: nowrap; }
     table.stats th:first-child, table.stats td:first-child { text-align: left; }
@@ -84,12 +92,20 @@
           the segment. <em>Signing</em> is livesim2's time to sign, from its <code>Server-Timing</code>
           header; chunked segments are signed after their headers are sent, so they have none.
           <em>Checked after</em> is the time from a segment's last byte until dash.js reports it.</li>
+        <li>The players take the time from <code>time.akamai.com</code> in milliseconds
+          (<code>utc_httpisoms</code>), and livesim2 makes segments available by its own clock. With
+          chunks, a player whose clock is a few milliseconds ahead gets a 425 Too Early now and then
+          and asks again.</li>
+        <li>The latency on each video is the one dash.js reports. dash.js reaches the latency target
+          by playing a little faster or slower, but not in Safari (WebKit bug 208142), so there the
+          latency stays a little above the target. Without chunks there is no target, and dash.js
+          plays about four segments behind live.</li>
         <li>dash.js gets no trust anchors, so it checks the signatures, hashes and chain, but not whether
           the signer is trusted. Give c2patool the <a href="/c2pa/testca.pem">test CA</a> to check that
           too. The test CA is new every time livesim2 starts.</li>
       </ol>
       URL parameters: <code>?asset=</code> the asset (default <code>testpic_2s</code>; the chunked
-      deliveries use <code>ato_1.5</code>, so its segments must be longer than 1.5 s),
+      deliveries are made for 2 s segments),
       <code>?alg=</code> and <code>?delivery=</code> preset the right player, and <code>?dashjs=</code> is
       the URL of another dash.js build.
     </details>
@@ -111,8 +127,10 @@
       </div>
       <p class="what">A session key in the signed init segment; a small signed <code>emsg</code> in each
         segment. Whole segments only.</p>
-      <video autoplay muted playsinline></video>
-      <div class="playing"></div>
+      <div class="screen">
+        <video autoplay muted playsinline></video>
+        <div class="playing" hidden><span class="latency"></span><span class="signer"></span></div>
+      </div>
       <table class="stats"></table>
       <div class="grid"></div>
       <pre class="log"></pre>
@@ -127,8 +145,10 @@
       </div>
       <p class="what">A whole C2PA manifest in every segment, chained to the one before. Also for chunked
         low-latency delivery.</p>
-      <video autoplay muted playsinline></video>
-      <div class="playing"></div>
+      <div class="screen">
+        <video autoplay muted playsinline></video>
+        <div class="playing" hidden><span class="latency"></span><span class="signer"></span></div>
+      </div>
       <table class="stats"></table>
       <div class="grid"></div>
       <pre class="log"></pre>

@@ -963,7 +963,9 @@ and the landing page and the `/urlgen/` page link to it. The page plays one live
 dash.js players, signed with VSI on the left and with per-segment manifests on the right. For each
 segment it shows whether dash.js found it valid, the bytes that the C2PA boxes add, livesim2's
 signing time, and how long after the download dash.js reported the result. The right player can
-switch the signing algorithm, and between whole segments, 0.5 s chunks and one frame per chunk.
+switch the signing algorithm, and between whole segments, low latency (0.5 s chunks, 3 s target)
+and ultra-low latency (one frame per chunk, 1 s target). The players take the time from `time.akamai.com`
+(`utc_httpisoms`), so the clock of the machine running livesim2 must be synchronized as well.
 
 The page needs a dash.js build with C2PA validation, which dash.js has not released yet. Build it
 from the `c2pa-livesim2` branch of [Eyevinn/dash.js](https://github.com/Eyevinn/dash.js/tree/c2pa-livesim2)

@@ -32,10 +32,12 @@
     {key: 'es256', label: 'ES256', path: 'c2paalg_es256/'},
     {key: 'ps256', label: 'PS256', path: 'c2paalg_ps256/'},
   ];
+  // The ultra-low-latency preset makes a 2 s segment available once its first 30 fps frame is.
   const deliveries = [
     {key: 'whole', label: 'whole segments', path: ''},
-    {key: 'chunks', label: '0.5 s chunks', path: 'chunkdur_0.5/ato_1.5/'},
-    {key: 'frames', label: 'a frame per chunk', path: 'chunkdur_0.02/ato_1.5/'},
+    {key: 'll', label: 'low latency: 0.5 s chunks, 3 s target', path: 'chunkdur_0.5/ato_1.5/ltgt_3000/'},
+    {key: 'ull', label: 'ultra-low latency: one frame per chunk, 1 s target',
+      path: 'chunkdur_0.02/ato_1.96/ltgt_1000/'},
   ];
   const mediaTypes = ['video', 'audio'];
   const chipsPerTrack = 60;
@@ -139,7 +141,7 @@
       side.rows[mt].textContent = '';
     }
     side.el.querySelector('.log').textContent = '';
-    side.el.querySelector('.playing').textContent = '';
+    side.el.querySelector('.playing').hidden = true;
     render(side);
   }
 
@@ -339,21 +341,17 @@
     document.getElementById('playerVersion').textContent = player.getVersion();
   }
 
-  // Shows the live latency and the signer below each video.
+  // Shows the live latency and the signer in an overlay on each video.
   function tick(sides) {
     for (const side of sides) {
       if (!side.player || !side.player.isReady()) {
         continue;
       }
       const latency = side.player.getCurrentLiveLatency();
-      const parts = [];
-      if (latency > 0) {
-        parts.push(`latency ${latency.toFixed(1)} s`);
-      }
-      if (side.issuer) {
-        parts.push(`signer ${side.issuer}`);
-      }
-      side.el.querySelector('.playing').textContent = parts.join(' · ');
+      const overlay = side.el.querySelector('.playing');
+      overlay.querySelector('.latency').textContent = latency > 0 ? `latency ${latency.toFixed(2)} s` : '';
+      overlay.querySelector('.signer').textContent = side.issuer ? `signer ${side.issuer}` : '';
+      overlay.hidden = !(latency > 0) && !side.issuer;
     }
   }
 
@@ -394,11 +392,13 @@
     fillSelect(deliverySelect, deliveries, params.get('delivery') || 'whole');
     const pathOf = (options, key) => (options.find((o) => o.key === key) || options[0]).path;
 
-    // utc_head makes the players take the time from livesim2, whose clock decides when a
-    // segment is available, instead of from time.akamai.com.
-    const vsi = makeSide('vsi', () => `/livesim2/c2pa_vsi/utc_head/${asset}/Manifest.mpd`);
+    // utc_httpisoms gives the players the time from time.akamai.com in milliseconds. livesim2
+    // makes segments available by its own clock, so that must be synchronized too. utc_head
+    // would give them livesim2's time, but only in whole seconds, which makes the reported
+    // latency up to 1 s too low.
+    const vsi = makeSide('vsi', () => `/livesim2/c2pa_vsi/utc_httpisoms/${asset}/Manifest.mpd`);
     const seg = makeSide('seg', () => '/livesim2/c2pa_seg/' + pathOf(algs, algSelect.value) +
-      pathOf(deliveries, deliverySelect.value) + `utc_head/${asset}/Manifest.mpd`);
+      pathOf(deliveries, deliverySelect.value) + `utc_httpisoms/${asset}/Manifest.mpd`);
     const restartSeg = () => {
       const q = new URLSearchParams(location.search);
       q.set('alg', algSelect.value);
