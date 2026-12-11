@@ -24,6 +24,7 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version: ${{ matrix.go-version }}
+          check-latest: true
 
       - name: Download Go dependencies
         run: go mod download
@@ -47,6 +48,7 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version: "1.27"
+          check-latest: true
 
       # Regenerate *_templ.go from *.templ and fail if it differs from what is
       # committed, so a forgotten `templ generate` cannot land stale code.
