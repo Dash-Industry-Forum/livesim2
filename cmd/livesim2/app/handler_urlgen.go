@@ -46,6 +46,7 @@ func (s *Server) urlGenHandlerFunc(w http.ResponseWriter, r *http.Request) {
 		Assets:   make([]*assetInfo, 0, len(assets)),
 		C2PA:     s.Cfg.C2PA,
 		SgaiDemo: s.Cfg.SgaiDemoDir != "",
+		C2PADemo: s.Cfg.C2PADemoDir != "",
 	}
 	for _, asset := range assets {
 		mpds := make([]mpdInfo, 0, len(asset.MPDs))
@@ -180,6 +181,7 @@ type urlGenData struct {
 	C2PAAlg                     string // signing algorithm of c2pa_seg (c2paalg_), "" for the default
 	C2PAAlgs                    []nameWithSelect
 	SgaiDemoAvailable           bool   // the server serves the SGAI demo page, so the SGAI section links to it
+	C2PADemoAvailable           bool   // the server serves the C2PA demo page, so the C2PA section links to it
 	Drm                         string // empty means no DRM setup
 	UTCTiming                   string
 	Periods                     string   // number of periods per hour (1-60)
@@ -259,6 +261,7 @@ func (s *Server) createInitData(aInfo assetsInfo) (data urlGenData, err error) {
 	data.C2PAMethods = c2paMethodsWithSelect("")
 	data.C2PAAlgs = c2paAlgsWithSelect("")
 	data.SgaiDemoAvailable = aInfo.SgaiDemo
+	data.C2PADemoAvailable = aInfo.C2PADemo
 	return data, nil
 }
 
@@ -647,6 +650,7 @@ func createURL(r *http.Request, aInfo assetsInfo, drmCfg *drm.DrmConfig) urlGenD
 
 	data.C2PAAvailable = aInfo.C2PA
 	data.SgaiDemoAvailable = aInfo.SgaiDemo
+	data.C2PADemoAvailable = aInfo.C2PADemo
 	c2pa := q.Get("c2pa")
 	data.C2PAMethods = c2paMethodsWithSelect(c2pa)
 	c2paAlg := ""

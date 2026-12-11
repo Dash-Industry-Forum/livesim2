@@ -83,6 +83,9 @@ type ServerConfig struct {
 	// SgaiDemoDir is a directory with the SGAI demo page (index.html), served at /sgai/demo/.
 	// Empty means no demo page. The files are served from disk, not embedded.
 	SgaiDemoDir string `json:"sgaidemodir"`
+	// C2PADemoDir is a directory with the C2PA demo page (index.html), served at /c2pa/demo/.
+	// It needs C2PA. Empty means no demo page. The files are served from disk, not embedded.
+	C2PADemoDir string `json:"c2pademodir"`
 }
 
 var DefaultConfig = ServerConfig{
@@ -162,6 +165,9 @@ func LoadConfig(args []string, cwd string) (*ServerConfig, error) {
 		"C2PA secret for the manifest IDs of c2pa_seg, with --c2pa. Default: random at startup")
 	f.String("sgaidemodir", k.String("sgaidemodir"),
 		"directory with the SGAI demo page (e.g. web/sgai-demo), served at /sgai/demo/. Empty: no demo page")
+	f.String("c2pademodir", k.String("c2pademodir"),
+		"directory with the C2PA demo page (e.g. web/c2pa-demo), served at /c2pa/demo/, with --c2pa. "+
+			"Empty: no demo page")
 
 	if err := f.Parse(args[1:]); err != nil {
 		return nil, fmt.Errorf("command line parse: %w", err)
@@ -198,6 +204,9 @@ func LoadConfig(args []string, cwd string) (*ServerConfig, error) {
 	}
 	if !k.Bool("c2pa") && k.String("c2paseed") != "" {
 		return nil, fmt.Errorf("c2paseed needs the c2pa option")
+	}
+	if !k.Bool("c2pa") && k.String("c2pademodir") != "" {
+		return nil, fmt.Errorf("c2pademodir needs the c2pa option")
 	}
 
 	// Make vodPath absolute in case it is not already
@@ -265,6 +274,15 @@ func LoadConfig(args []string, cwd string) (*ServerConfig, error) {
 	if sgaiDemoDir != "" {
 		if _, err := os.Stat(path.Join(sgaiDemoDir, "index.html")); err != nil {
 			return nil, fmt.Errorf("sgaidemodir: %w", err)
+		}
+	}
+	c2paDemoDir, err := makeAbsolutePath(k, "c2pademodir", cwd)
+	if err != nil {
+		return nil, fmt.Errorf("make c2pademodir absolute: %w", err)
+	}
+	if c2paDemoDir != "" {
+		if _, err := os.Stat(path.Join(c2paDemoDir, "index.html")); err != nil {
+			return nil, fmt.Errorf("c2pademodir: %w", err)
 		}
 	}
 

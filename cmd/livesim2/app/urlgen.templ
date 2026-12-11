@@ -333,6 +333,9 @@ templ urlgenPage(d urlGenData) {
 							<summary>C2PA signing (experimental)...</summary>
 							<label for="c2pa">
 								Sign the live stream with C2PA. Not with encryption or partial segments (ssras). VSI is also not for chunked low-latency delivery, generated time subtitles or in-band parameter sets. With chunks, a per-segment manifest comes after the segment's last mdat (experimental).
+								if d.C2PADemoAvailable {
+									The <a href={ d.Host + "/c2pa/demo/" } target="_blank">C2PA demo page</a> plays both methods side by side and validates every segment.
+								}
 								<select id="c2pa" name="c2pa">
 									for _, m := range d.C2PAMethods {
 										<option value={ m.Name } selected?={ m.Selected }>{ m.Desc }</option>

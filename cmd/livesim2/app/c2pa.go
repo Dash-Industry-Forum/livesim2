@@ -258,12 +258,18 @@ func (a *asset) setC2PAEventIDs() error {
 }
 
 // signC2PASegment adds a VSI emsg box for the representation's session key to seg and
-// returns the encoded segment.
-func signC2PASegment(seg *mp4.MediaSegment, meta segMeta) ([]byte, error) {
+// returns the encoded segment. The time it took goes into a Server-Timing header.
+func signC2PASegment(w http.ResponseWriter, seg *mp4.MediaSegment, meta segMeta) ([]byte, error) {
 	if meta.rep.c2pa == nil {
 		return nil, errC2PAUnavailable
 	}
-	return meta.rep.c2pa.signer.SignSegment(seg, uint64(meta.newNr), meta.timescale, meta.newDur)
+	start := time.Now()
+	signed, err := meta.rep.c2pa.signer.SignSegment(seg, uint64(meta.newNr), meta.timescale, meta.newDur)
+	if err != nil {
+		return nil, err
+	}
+	setC2PAServerTiming(w, start)
+	return signed, nil
 }
 
 // verifyC2PAConfig rejects options c2pa_vsi and c2pa_seg can't be combined with yet.

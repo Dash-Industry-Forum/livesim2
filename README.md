@@ -152,6 +152,7 @@ via the command line looks like:
 ```sh
   --c2pa                     Experimental: enable C2PA live media signing (the c2pa_vsi and c2pa_seg URL options). Signs every clear audio and video init segment at startup
   --c2pacert string          C2PA claim-signing certificate chain (PEM), with --c2pa. Default: a generated test certificate
+  --c2pademodir string       directory with the C2PA demo page (e.g. web/c2pa-demo), served at /c2pa/demo/, with --c2pa. Empty: no demo page
   --c2pakey string           C2PA claim-signing private key (PEM), with --c2pa
   --c2paseed string          C2PA secret for the manifest IDs of c2pa_seg, with --c2pa. Default: random at startup
   --certpath string          path to TLS certificate file (for HTTPS). Use domains instead if possible
@@ -912,6 +913,10 @@ certificates at startup, which validators report as untrusted unless they get th
 trust anchor. livesim2 serves it at `/c2pa/testca.pem`. The `/urlgen/` page shows the C2PA settings
 only on a server with `--c2pa`.
 
+Segments that livesim2 signs on request carry the response header `Server-Timing: c2pa;dur=<ms>`
+with the time it took to sign them. VSI init segments are signed at startup, and chunked segments
+after their headers are sent, so they have none.
+
 ### Verifiable Segment Info (`c2pa_vsi`)
 
 - When the server loads the assets, it signs the init segment of each clear audio and video
@@ -942,8 +947,6 @@ only on a server with `--c2pa`.
   `/livesim2/c2pa_seg/testpic_2s`, without the content-steering options `cdn_` and `sid_`.
 - `c2paalg_<alg>` chooses the signing algorithm: `ed25519` (default), `es256` or `ps256`, each with
   its own test certificate. A `--c2pakey` key signs for its own algorithm.
-- The response header `Server-Timing: c2pa;dur=<ms>` gives the time it took to sign, except for
-  chunked segments.
 - With chunked low-latency delivery (`chunkdur_`), each chunk is sent as soon as it is ready, and
   the manifest box comes after the segment's last `mdat`, where no hashed box follows it. This
   placement is an experiment: C2PA 2.5 puts the box before the first `mdat`, and CMAF has no place
@@ -952,6 +955,33 @@ only on a server with `--c2pa`.
   pinned c2patool of the reference setup accepts it.
 - `c2pa_seg` cannot be combined with encryption (`drm_`, `eccp_`) or partial segments (`ssras_`)
   yet.
+
+### C2PA demo page
+
+Started with `--c2pa --c2pademodir web/c2pa-demo`, livesim2 serves a demo page at `/c2pa/demo/`,
+and the landing page and the `/urlgen/` page link to it. The page plays one live stream in two
+dash.js players, signed with VSI on the left and with per-segment manifests on the right. For each
+segment it shows whether dash.js found it valid, the bytes that the C2PA boxes add, livesim2's
+signing time, and how long after the download dash.js reported the result. The right player can
+switch the signing algorithm, and between whole segments, 0.5 s chunks and one frame per chunk.
+
+The page needs a dash.js build with C2PA validation, which dash.js has not released yet. Build it
+from the `c2pa-livesim2` branch of [Eyevinn/dash.js](https://github.com/Eyevinn/dash.js/tree/c2pa-livesim2)
+(dash.js PR #5102 with fixes for low-latency delivery) and copy it next to the page:
+
+```sh
+# in the dash.js checkout
+npm ci && npm run webpack-build-modern
+# in livesim2, with DASHJS set to the dash.js checkout
+mkdir -p web/c2pa-demo/dashjs
+cp $DASHJS/dist/modern/umd/dash.all.min.js $DASHJS/dist/modern/umd/[0-9]*.min.js web/c2pa-demo/dashjs/
+```
+
+The numbered file is the C2PA validation engine, which dash.js loads from the directory of its own
+script. Git ignores `web/c2pa-demo/dashjs/`, and `?dashjs=<URL>` makes the page load dash.js from
+elsewhere. dash.js gets no trust anchors from the page, so it checks signatures, hashes and the chain
+of manifest IDs, but not the certificates. As with the SGAI demo page, the files are served from
+disk, and the page's two players count against `--maxrequests`.
 
 ## DASH Content Steering
 

@@ -290,33 +290,52 @@ func welcomePage(wi welcomeInfo) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "<li><a href=\"")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
+		if wi.C2PADemo {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "<li><a href=\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var21 string
+			templ_7745c5c3_Var21, templ_7745c5c3_Err = templruntime.NewAttributeExpression(wi.Host + "/c2pa/demo/").ResolveURL(ctx)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `cmd/livesim2/app/welcome.templ`, Line: 85, Col: 40}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var21)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "\">/c2pa/demo</a> is a C2PA demo: one live stream signed two ways, with VSI and with per-segment manifests, validated segment by segment in two players</li>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 		}
-		var templ_7745c5c3_Var21 string
-		templ_7745c5c3_Var21, templ_7745c5c3_Err = templruntime.NewAttributeExpression(wi.Host + "/steering/session_status").ResolveURL(ctx)
-		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `cmd/livesim2/app/welcome.templ`, Line: 84, Col: 52}
-		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var21)
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "\">/steering/session_status</a> shows DASH Content Steering live: per-CDN segment requests, current pathway priority, and client-message verification per session or group</li></ul><h4>Further information</h4><p>For more information about the project, see</p><ul><li><a href=\"https://github.com/Dash-Industry-Forum/livesim2\" target=\"_blank\">livesim2 Github project</a></li><li><a href=\"https://github.com/Dash-Industry-Forum/livesim2/wiki\" target=\"_blank\">livesim2 Github Wiki</a></li><li><a href=\"https://github.com/Dash-Industry-Forum/livesim2/wiki/Preparing-Content-for-livesim2\" target=\"_blank\">Preparing Content for livesim2</a></li><li><a href=\"https://github.com/Dash-Industry-Forum/livesim2/wiki/URL-Parameters\" target=\"_blank\">wiki list of url parameters</a></li><li><a href=\"https://github.com/orgs/Dash-Industry-Forum/projects/7\" target=\"_blank\">Github project for planning new features</a></li><li><a href=\"https://dashif.slack.com\" target=\"_blank\">The livesim channel in the DASH-IF slack</a></li></ul><p>Version: ")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "<li><a href=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var22 string
-		templ_7745c5c3_Var22, templ_7745c5c3_Err = templ.JoinStringErrs(wi.Version)
+		templ_7745c5c3_Var22, templ_7745c5c3_Err = templruntime.NewAttributeExpression(wi.Host + "/steering/session_status").ResolveURL(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `cmd/livesim2/app/welcome.templ`, Line: 99, Col: 28}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `cmd/livesim2/app/welcome.templ`, Line: 90, Col: 52}
 		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var22))
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var22)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</p><p><small>The gopher in the logo and favicon is adapted from the Go gopher, created by <a href=\"https://reneefrench.blogspot.com/\" target=\"_blank\">Renée French</a> and licensed under <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\">CC BY 4.0</a>.</small></p></main></body></html>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "\">/steering/session_status</a> shows DASH Content Steering live: per-CDN segment requests, current pathway priority, and client-message verification per session or group</li></ul><h4>Further information</h4><p>For more information about the project, see</p><ul><li><a href=\"https://github.com/Dash-Industry-Forum/livesim2\" target=\"_blank\">livesim2 Github project</a></li><li><a href=\"https://github.com/Dash-Industry-Forum/livesim2/wiki\" target=\"_blank\">livesim2 Github Wiki</a></li><li><a href=\"https://github.com/Dash-Industry-Forum/livesim2/wiki/Preparing-Content-for-livesim2\" target=\"_blank\">Preparing Content for livesim2</a></li><li><a href=\"https://github.com/Dash-Industry-Forum/livesim2/wiki/URL-Parameters\" target=\"_blank\">wiki list of url parameters</a></li><li><a href=\"https://github.com/orgs/Dash-Industry-Forum/projects/7\" target=\"_blank\">Github project for planning new features</a></li><li><a href=\"https://dashif.slack.com\" target=\"_blank\">The livesim channel in the DASH-IF slack</a></li></ul><p>Version: ")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var23 string
+		templ_7745c5c3_Var23, templ_7745c5c3_Err = templ.JoinStringErrs(wi.Version)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `cmd/livesim2/app/welcome.templ`, Line: 105, Col: 28}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var23))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</p><p><small>The gopher in the logo and favicon is adapted from the Go gopher, created by <a href=\"https://reneefrench.blogspot.com/\" target=\"_blank\">Renée French</a> and licensed under <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\">CC BY 4.0</a>.</small></p></main></body></html>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
