@@ -23,10 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sgai_` ad requests carry the Annex I state of every break (`prta_<id>`, `apda_<id>`, `count_<id>`) instead of `prta`
   for one; the SGAI session status page and API show it. Beacons take only `sessionId`, `sid` and `break` from the query.
 - `sgai_` limits the `timeShiftBufferDepth` to 180 s (a larger `tsbd_` is reduced), so the MPD holds at most six breaks.
-- Go 1.27.4 or later is required (`go.mod`), for its security fixes in cgo, the go command, the compiler, the linker
-  and `net/http`.
+- Go 1.27.5 or later is required (`go.mod`), for its security fixes in cgo, the go command, the compiler, the linker,
+  `net/http`, `mime/multipart` and `encoding/json`.
 - hi264 bumped to v0.12.3, which makes the AD BREAK slate about three times faster to generate; also mp4ff v0.63.0,
-  templ v0.3.1118, cbor v2.10.0, pflag v1.1.0 (`--help` shows boolean flags as `--flag[=true|false]`) and x/net v0.62.0.
+  templ v0.3.1118, cbor v2.10.0, pflag v1.1.0 (`--help` shows boolean flags as `--flag[=true|false]`) and x/net v0.64.0
+  (fixes GO-2026-7051).
 
 ### Fixed
 
