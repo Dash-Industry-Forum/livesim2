@@ -968,7 +968,7 @@ and ultra-low latency (one frame per chunk, 1 s target). The players take the ti
 (`utc_httpisoms`), so the clock of the machine running livesim2 must be synchronized as well.
 
 The page needs a dash.js build with C2PA validation, which dash.js has not released yet. Build it
-from the `c2pa-livesim2` branch of [Eyevinn/dash.js](https://github.com/Eyevinn/dash.js/tree/c2pa-livesim2)
+from the `c2pa-livesim2-fixes` branch of [Eyevinn/dash.js](https://github.com/Eyevinn/dash.js/tree/c2pa-livesim2-fixes)
 (dash.js PR #5102 with fixes for low-latency delivery) and copy it next to the page:
 
 ```sh
