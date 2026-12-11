@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>livesim2 C2PA demo</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <style>
+    :root {
+      --bg: #1b1b1f; --panel: #111; --text: #eee; --muted: #aaa; --link: #9cf; --border: #333;
+      --valid: #27ae60; --invalid: #c0392b; --warn: #e67e22; --none: #666;
+    }
+    body { font-family: system-ui, sans-serif; margin: 0; background: var(--bg); color: var(--text); }
+    a { color: var(--link); }
+    code { font-size: 0.92em; }
+    header { padding: 10px 16px; background: var(--panel); }
+    header h1 { margin: 0; font-size: 18px; }
+    header p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    header details { margin-top: 4px; font-size: 13px; color: var(--muted); max-width: 70em; }
+    header details ol { margin: 4px 0; padding-left: 20px; }
+    #notice { color: #fc6; }
+    /* The two cells share their rows (subgrid), so the videos and tables line up. */
+    .row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; padding: 12px; }
+    .cell { min-width: 0; display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 6px;
+            align-content: start; }
+    .who { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 14px; }
+    .who .name { font-size: 16px; font-weight: 700; }
+    .who select { background: #222; color: var(--text); border: 1px solid #555; border-radius: 3px; }
+    .what { margin: 0; font-size: 13px; color: var(--muted); min-height: 2.6em; }
+    .screen { position: relative; }
+    video { width: 100%; aspect-ratio: 16/9; display: block; background: #000; }
+    /* The latency and the signer, as an overlay in the top right corner of the video. */
+    .playing { position: absolute; top: 8px; right: 8px; max-width: calc(100% - 16px); display: flex;
+               flex-direction: column; padding: 4px 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.65);
+               pointer-events: none; }
+    .playing[hidden] { display: none; }
+    .playing .latency { font-size: 18px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+    .playing .signer { font-size: 12px; color: #ddd; white-space: nowrap; overflow: hidden;
+                       text-overflow: ellipsis; }
+    table.stats { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+    table.stats th, table.stats td { padding: 3px 10px 3px 0; text-align: right; white-space: nowrap; }
+    table.stats th:first-child, table.stats td:first-child { text-align: left; }
+    table.stats thead th { color: var(--muted); font-weight: 400; border-bottom: 1px solid var(--border); }
+    .grid { display: flex; flex-direction: column; gap: 4px; }
+    .track { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+    .track .label { width: 3.5em; color: var(--muted); }
+    .chips { display: flex; flex-wrap: wrap; gap: 2px; }
+    .chip { width: 12px; height: 18px; border-radius: 2px; background: var(--none); }
+    .chip.valid { background: var(--valid); }
+    .chip.invalid { background: var(--invalid); }
+    .chip.warn { background: var(--warn); }
+    .chip.missing { background: transparent; outline: 1px dashed var(--none); outline-offset: -1px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+    .legend .chip { display: inline-block; width: 10px; height: 10px; vertical-align: -1px; margin-right: 4px; }
+    .log { margin: 0; height: 4.2em; overflow: auto; background: var(--panel); color: #fbb;
+           font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; padding: 4px 8px;
+           border: 1px solid var(--border); border-radius: 4px; }
+    @media (max-width: 900px) {
+      .row { grid-template-columns: 1fr; row-gap: 24px; }
+      .cell { grid-row: auto; grid-template-rows: none; }
+    }
+  </style>
+  <script src="c2pa-demo.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>One live stream, signed two ways: C2PA Verifiable Segment Info and per-segment manifests</h1>
+    <p>
+      livesim2 signs the same live stream with both C2PA 2.5 live video methods while it serves it, and
+      dash.js checks every segment it plays. Asset: <code id="asset"></code> · player: dash.js
+      <span id="playerVersion"></span> with C2PA validation ·
+      <a href="/">livesim2</a> · <a href="/urlgen/">URL generator</a> ·
+      <a href="/c2pa/testca.pem">test CA</a>
+    </p>
+    <details>
+      <summary>How it works</summary>
+      <ol>
+        <li><strong>Verifiable Segment Info</strong> (left, <code>c2pa_vsi</code>): the init segment of each
+          track carries a C2PA manifest whose <code>c2pa.session-keys</code> assertion announces an Ed25519
+          session key. Each media segment carries an <code>emsg</code> box with a signature, made with that
+          key, over the segment's hash and sequence number. It is small, and the certificate is only in
+          the init segment.</li>
+        <li><strong>Per-segment manifests</strong> (right, <code>c2pa_seg</code>): every init and media segment
+          carries a whole C2PA manifest, with the certificate chain, a hash of the segment, its sequence
+          number, and the manifest ID of the segment before it, which chains the segments. With chunked
+          delivery, the manifest comes after the segment's last chunk (experimental), so no chunk waits
+          for the signature.</li>
+        <li>Each segment is a square: green valid, red invalid, orange a continuity problem (such as a
+          broken chain), dashed missing (a gap in the sequence numbers), grey not checked. Hover over a
+          square for its details.</li>
+        <li><em>C2PA bytes</em> are the bytes of the C2PA boxes in a segment, and <em>share</em> their part of
+          the segment. <em>Signing</em> is livesim2's time to sign, from its <code>Server-Timing</code>
+          header; chunked segments are signed after their headers are sent, so they have none.
+          <em>Checked after</em> is the time from a segment's last byte until dash.js reports it.</li>
+        <li>The players take the time from <code>time.akamai.com</code> in milliseconds
+          (<code>utc_httpisoms</code>), and livesim2 makes segments available by its own clock. With
+          chunks, a player whose clock is a few milliseconds ahead gets a 425 Too Early now and then
+          and asks again.</li>
+        <li>The latency on each video is the one dash.js reports. dash.js reaches the latency target
+          by playing a little faster or slower, but not in Safari (WebKit bug 208142), so there the
+          latency stays a little above the target. Without chunks there is no target, and dash.js
+          plays about four segments behind live.</li>
+        <li>dash.js gets no trust anchors, so it checks the signatures, hashes and chain, but not whether
+          the signer is trusted. Give c2patool the <a href="/c2pa/testca.pem">test CA</a> to check that
+          too. The test CA is new every time livesim2 starts.</li>
+      </ol>
+      URL parameters: <code>?asset=</code> the asset (default <code>testpic_2s</code>; the chunked
+      deliveries are made for 2 s segments),
+      <code>?alg=</code> and <code>?delivery=</code> preset the right player, and <code>?dashjs=</code> is
+      the URL of another dash.js build.
+    </details>
+    <div class="legend">
+      <span><span class="chip valid"></span>valid</span>
+      <span><span class="chip invalid"></span>invalid</span>
+      <span><span class="chip warn"></span>continuity problem</span>
+      <span><span class="chip missing"></span>missing</span>
+      <span><span class="chip"></span>not checked</span>
+    </div>
+    <p id="notice" hidden></p>
+  </header>
+  <div class="row">
+    <section class="cell" id="vsi">
+      <div class="who">
+        <span class="name">Verifiable Segment Info</span>
+        <code>c2pa_vsi</code>
+        <a class="mpd" target="_blank">MPD</a>
+      </div>
+      <p class="what">A session key in the signed init segment; a small signed <code>emsg</code> in each
+        segment. Whole segments only.</p>
+      <div class="screen">
+        <video autoplay muted playsinline></video>
+        <div class="playing" hidden><span class="latency"></span><span class="signer"></span></div>
+      </div>
+      <table class="stats"></table>
+      <div class="grid"></div>
+      <pre class="log"></pre>
+    </section>
+    <section class="cell" id="seg">
+      <div class="who">
+        <span class="name">Per-segment manifests</span>
+        <code>c2pa_seg</code>
+        <a class="mpd" target="_blank">MPD</a>
+        <label>algorithm <select class="alg"></select></label>
+        <label>delivery <select class="delivery"></select></label>
+      </div>
+      <p class="what">A whole C2PA manifest in every segment, chained to the one before. Also for chunked
+        low-latency delivery.</p>
+      <div class="screen">
+        <video autoplay muted playsinline></video>
+        <div class="playing" hidden><span class="latency"></span><span class="signer"></span></div>
+      </div>
+      <table class="stats"></table>
+      <div class="grid"></div>
+      <pre class="log"></pre>
+    </section>
+  </div>
+</body>
+</html>

@@ -57,6 +57,10 @@ func (s *Server) Routes(ctx context.Context) error {
 	s.Router.MethodFunc("GET", "/static/*", s.embeddedStaticHandlerFunc)
 	s.Router.MethodFunc("HEAD", "/static/*", s.embeddedStaticHandlerFunc)
 	s.Router.MethodFunc("GET", "/reqcount", s.reqCountHandlerFunc)
+	s.Router.MethodFunc("GET", c2paTestCAPath, s.c2paTestCAHandlerFunc)
+	if s.Cfg.C2PADemoDir != "" {
+		s.addDemoDir(c2paDemoPath, s.Cfg.C2PADemoDir)
+	}
 	s.Router.MethodFunc("OPTIONS", "/*", s.optionsHandlerFunc)
 	s.Router.Handle("/player/*", createReversePlayerProxy("/player", s.Cfg.PlayURL))
 	s.Router.MethodFunc("GET", "/patch/*", s.patchHandlerFunc)
@@ -69,9 +73,7 @@ func (s *Server) Routes(ctx context.Context) error {
 		s.Router.MethodFunc("HEAD", path, s.sgaiAdsHandlerFunc)
 	}
 	if s.Cfg.SgaiDemoDir != "" {
-		s.Router.MethodFunc("GET", sgaiDemoPath, redirect(sgaiDemoPath, sgaiDemoPath+"/"))
-		s.Router.MethodFunc("GET", sgaiDemoPath+"/*", s.sgaiDemoHandlerFunc)
-		s.Router.MethodFunc("HEAD", sgaiDemoPath+"/*", s.sgaiDemoHandlerFunc)
+		s.addDemoDir(sgaiDemoPath, s.Cfg.SgaiDemoDir)
 	}
 	// Beacons may arrive as GET or POST (shaka fires tracking beacons as POST).
 	s.Router.MethodFunc("GET", "/sgai/beacon/*", s.sgaiBeaconHandlerFunc)

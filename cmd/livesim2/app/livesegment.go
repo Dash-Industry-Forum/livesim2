@@ -409,6 +409,15 @@ func writeInitSegment(log *slog.Logger, w http.ResponseWriter, cfg *ResponseConf
 	if !match.isInit {
 		return false, nil
 	}
+	signs, err := c2paSegSigns(cfg, match.rep)
+	if err != nil {
+		return false, err
+	}
+	if signs {
+		if match.init, err = signC2PASegInit(w, cfg, match.rep, match.init); err != nil {
+			return false, err
+		}
+	}
 
 	w.Header().Set("Content-Length", strconv.Itoa(len(match.init)))
 	w.Header().Set("Content-Type", match.rep.SegmentType())
@@ -505,8 +514,18 @@ func writeLiveSegment(log *slog.Logger, w http.ResponseWriter, cfg *ResponseConf
 			}
 		}
 		updateSidx(outSeg.seg, outSeg.meta)
-		if cfg.C2PAVSI && (outSeg.meta.rep.ContentType == "video" || outSeg.meta.rep.ContentType == "audio") {
-			signed, err := signC2PASegment(outSeg.seg, outSeg.meta)
+		segSigns, err := c2paSegSigns(cfg, outSeg.meta.rep)
+		if err != nil {
+			return err
+		}
+		vsiSigns := cfg.C2PAVSI && (outSeg.meta.rep.ContentType == "video" || outSeg.meta.rep.ContentType == "audio")
+		if segSigns || vsiSigns {
+			var signed []byte
+			if segSigns {
+				signed, err = signC2PASegMedia(w, cfg, outSeg.seg, outSeg.meta)
+			} else {
+				signed, err = signC2PASegment(w, outSeg.seg, outSeg.meta)
+			}
 			if err != nil {
 				return fmt.Errorf("c2pa: %w", err)
 			}
@@ -903,6 +922,13 @@ func writeChunkedSegment(ctx context.Context, log *slog.Logger, w http.ResponseW
 	newTimeInt, err := uint64ToInt(so.meta.newTime)
 	if err != nil {
 		return fmt.Errorf("newTime out of range: %w", err)
+	}
+	signs, err := c2paSegSigns(cfg, rep)
+	if err != nil {
+		return err
+	}
+	if signs {
+		return writeC2PASegChunks(ctx, w, cfg, so.meta, chunks, newTimeInt, rep.MediaTimescale, cfg.StartTimeS, nowMS)
 	}
 	return writeChunksPaced(ctx, w, chunks, newTimeInt, rep.MediaTimescale, cfg.StartTimeS, nowMS)
 }

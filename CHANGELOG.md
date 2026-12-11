@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Shaka Player instances that get different personalized ad pods.
 - Low-latency MPDs (`chunkdur_` with `ato_`) signal the DASH-IF low-latency profile, a Resync element, an MPD validity
   expiration InbandEventStream (not with `periods_`), and `@qualityRanking` in Adaptation Sets with several Representations.
+- Experimental C2PA per-segment manifests: URL options `c2pa_seg` and `c2paalg_` (Ed25519, ES256, PS256), server option
+  `--c2paseed`, and the test CA at `/c2pa/testca.pem`. With `chunkdur_`, the manifest box follows the last chunk.
+- `--c2pademodir` serves a C2PA demo page at `/c2pa/demo/` (source in `web/c2pa-demo/`): one live stream signed with
+  `c2pa_vsi` and `c2pa_seg`, checked segment by segment in two dash.js players. VSI segments get `Server-Timing` too.
 
 ### Changed
 

@@ -89,10 +89,21 @@ func SetupServer(ctx context.Context, cfg *ServerConfig) (*Server, error) {
 	}
 
 	if cfg.C2PA {
-		server.assetMgr.c2pa, err = newC2PACredentials(logger, cfg.C2PACertPath, cfg.C2PAKeyPath)
+		ca, err := newC2PATestCA()
+		if err != nil {
+			return nil, fmt.Errorf("c2pa test CA: %w", err)
+		}
+		key, chain, err := loadC2PAKeyPair(cfg.C2PACertPath, cfg.C2PAKeyPath)
 		if err != nil {
 			return nil, err
 		}
+		if server.assetMgr.c2pa, err = newC2PACredentials(logger, key, chain, ca); err != nil {
+			return nil, err
+		}
+		if server.assetMgr.c2paSeg, err = newC2PASegCredentials(logger, cfg.C2PASeed, key, chain, ca); err != nil {
+			return nil, err
+		}
+		server.assetMgr.c2paCA = ca
 	}
 
 	start := time.Now()

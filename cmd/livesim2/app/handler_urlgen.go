@@ -46,6 +46,7 @@ func (s *Server) urlGenHandlerFunc(w http.ResponseWriter, r *http.Request) {
 		Assets:   make([]*assetInfo, 0, len(assets)),
 		C2PA:     s.Cfg.C2PA,
 		SgaiDemo: s.Cfg.SgaiDemoDir != "",
+		C2PADemo: s.Cfg.C2PADemoDir != "",
 	}
 	for _, asset := range assets {
 		mpds := make([]mpdInfo, 0, len(asset.MPDs))
@@ -177,7 +178,10 @@ type urlGenData struct {
 	C2PA                        string // C2PA signing method of the c2pa_ option, "" for none
 	C2PAAvailable               bool   // the server runs with --c2pa, so the C2PA settings are shown
 	C2PAMethods                 []nameWithSelect
+	C2PAAlg                     string // signing algorithm of c2pa_seg (c2paalg_), "" for the default
+	C2PAAlgs                    []nameWithSelect
 	SgaiDemoAvailable           bool   // the server serves the SGAI demo page, so the SGAI section links to it
+	C2PADemoAvailable           bool   // the server serves the C2PA demo page, so the C2PA section links to it
 	Drm                         string // empty means no DRM setup
 	UTCTiming                   string
 	Periods                     string   // number of periods per hour (1-60)
@@ -255,13 +259,33 @@ func (s *Server) createInitData(aInfo assetsInfo) (data urlGenData, err error) {
 	data.DRMs = drmsFromAssetInfo(nil, s.Cfg.DrmCfg, "")
 	data.C2PAAvailable = aInfo.C2PA
 	data.C2PAMethods = c2paMethodsWithSelect("")
+	data.C2PAAlgs = c2paAlgsWithSelect("")
 	data.SgaiDemoAvailable = aInfo.SgaiDemo
+	data.C2PADemoAvailable = aInfo.C2PADemo
 	return data, nil
 }
 
 // c2paMethods are the signing methods of the c2pa_ URL option, as configurl.go parses them.
 var c2paMethods = []nameWithSelect{
 	{Name: "vsi", Desc: "VSI: a C2PA manifest in each init segment and a Verifiable Segment Info emsg in each media segment"},
+	{Name: "seg", Desc: "Per-segment: a C2PA manifest in each init and media segment, chained by manifest ID"},
+}
+
+// c2paAlgs are the signing algorithms of the c2paalg_ URL option, the default first.
+var c2paAlgs = []nameWithSelect{
+	{Name: "", Desc: "Ed25519 (default)"},
+	{Name: "es256", Desc: "ES256: ECDSA with P-256"},
+	{Name: "ps256", Desc: "PS256: RSASSA-PSS with a 2048-bit key"},
+}
+
+// c2paAlgsWithSelect returns the choices of the C2PA algorithm select, with selected marked.
+func c2paAlgsWithSelect(selected string) []nameWithSelect {
+	algs := make([]nameWithSelect, 0, len(c2paAlgs))
+	for _, a := range c2paAlgs {
+		a.Selected = a.Name == selected
+		algs = append(algs, a)
+	}
+	return algs
 }
 
 // checkURLGenC2PA checks the C2PA method of d against the server and the other settings of d,
@@ -272,9 +296,13 @@ func checkURLGenC2PA(d *urlGenData, available, chunked bool, drm string) error {
 		return errors.New("c2pa needs a server started with --c2pa")
 	case !slices.ContainsFunc(c2paMethods, func(m nameWithSelect) bool { return m.Name == d.C2PA }):
 		return fmt.Errorf("c2pa: unknown method %q", d.C2PA)
+	case d.C2PAAlg != "" && !slices.Contains(c2paSegAlgs, d.C2PAAlg):
+		return fmt.Errorf("c2paalg: unknown algorithm %q", d.C2PAAlg)
 	}
 	cfg := &ResponseConfig{
 		C2PAVSI:  d.C2PA == "vsi",
+		C2PASeg:  d.C2PA == "seg",
+		C2PAAlg:  d.C2PAAlg,
 		InbandPS: d.InbandPS,
 		SSRFlag:  d.SSRASConfig != "",
 	}
@@ -622,14 +650,24 @@ func createURL(r *http.Request, aInfo assetsInfo, drmCfg *drm.DrmConfig) urlGenD
 
 	data.C2PAAvailable = aInfo.C2PA
 	data.SgaiDemoAvailable = aInfo.SgaiDemo
+	data.C2PADemoAvailable = aInfo.C2PADemo
 	c2pa := q.Get("c2pa")
 	data.C2PAMethods = c2paMethodsWithSelect(c2pa)
+	c2paAlg := ""
+	if c2pa == "seg" { // The algorithm select only applies to per-segment manifests
+		c2paAlg = q.Get("c2paalg")
+	}
+	data.C2PAAlgs = c2paAlgsWithSelect(c2paAlg)
 	if c2pa != "" {
 		data.C2PA = c2pa
+		data.C2PAAlg = c2paAlg
 		if err := checkURLGenC2PA(&data, aInfo.C2PA, chunkDur != "", drm); err != nil {
 			data.Errors = append(data.Errors, err.Error())
 		} else {
 			fmt.Fprintf(&sb, "c2pa_%s/", c2pa)
+			if c2paAlg != "" {
+				fmt.Fprintf(&sb, "c2paalg_%s/", c2paAlg)
+			}
 		}
 	}
 

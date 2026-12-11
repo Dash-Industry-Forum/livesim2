@@ -18,3 +18,6 @@ vendor/
 # Build output of make build and make forlinux
 /out/
 /out-linux/
+
+# dash.js build for the C2PA demo page, copied in from a dash.js checkout
+/web/c2pa-demo/dashjs/

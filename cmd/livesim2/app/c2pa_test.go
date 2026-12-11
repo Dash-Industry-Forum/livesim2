@@ -144,8 +144,9 @@ func TestC2PAVSISegments(t *testing.T) {
 			timescale := initSeg.Init.Moov.Trak.Mdia.Mdhd.Timescale
 
 			for _, nr := range []int{299, 300} {
-				status, seg := c2paGet(t, fmt.Sprintf("%s/%d.m4s?nowMS=610000", base, nr))
+				status, timing, seg := c2paSegFetch(t, fmt.Sprintf("%s/%d.m4s?nowMS=610000", base, nr))
 				require.Equal(t, http.StatusOK, status)
+				assert.True(t, strings.HasPrefix(timing, "c2pa;dur="), "Server-Timing %q", timing)
 				info, err := c2pavsi.Verify(seg, c2paRep.signer.PublicKey())
 				require.NoError(t, err, "segment %d", nr)
 				assert.Equal(t, uint64(nr), info.SequenceNumber)
@@ -194,7 +195,9 @@ func TestC2PAVSIWithSCTE35(t *testing.T) {
 // TestC2PACredentials checks loading the claim-signing certificate and key from PEM files.
 func TestC2PACredentials(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
-	key, chain, err := c2paTestCredentials()
+	ca, err := newC2PATestCA()
+	require.NoError(t, err)
+	key, chain, err := ca.es256Credentials()
 	require.NoError(t, err)
 	dir := t.TempDir()
 	var certPEM []byte
@@ -207,11 +210,13 @@ func TestC2PACredentials(t *testing.T) {
 	require.NoError(t, os.WriteFile(certPath, certPEM, 0o600))
 	require.NoError(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0o600))
 
-	creds, err := newC2PACredentials(logger, certPath, keyPath)
+	loadedKey, loadedChain, err := loadC2PAKeyPair(certPath, keyPath)
+	require.NoError(t, err)
+	creds, err := newC2PACredentials(logger, loadedKey, loadedChain, ca)
 	require.NoError(t, err)
 	assert.Equal(t, chain[0].Raw, creds.leaf.Raw)
 
-	_, err = newC2PACredentials(logger, certPath, "")
+	_, _, err = loadC2PAKeyPair(certPath, "")
 	assert.ErrorContains(t, err, "must be set together")
 }
 
@@ -275,7 +280,49 @@ func TestC2PADisabled(t *testing.T) {
 func TestC2PAConfigNeedsOption(t *testing.T) {
 	_, err := LoadConfig([]string{"livesim2", "--c2pacert", "cert.pem", "--c2pakey", "key.pem"}, t.TempDir())
 	assert.ErrorContains(t, err, "need the c2pa option")
+	_, err = LoadConfig([]string{"livesim2", "--c2pademodir", "../../../web/c2pa-demo"}, ".")
+	assert.ErrorContains(t, err, "c2pademodir needs the c2pa option")
 	cfg, err := LoadConfig([]string{"livesim2", "--c2pa"}, t.TempDir())
 	require.NoError(t, err)
 	assert.True(t, cfg.C2PA)
+	_, err = LoadConfig([]string{"livesim2", "--c2pa", "--c2pademodir", t.TempDir()}, ".")
+	assert.ErrorContains(t, err, "c2pademodir", "the directory has no index.html")
+}
+
+// With --c2pademodir, the demo page is served at /c2pa/demo/ with no-cache, and the landing
+// page and the URL generator link to it. Without it, there is neither page nor link.
+func TestC2PADemoPage(t *testing.T) {
+	require.NoError(t, logging.InitSlog("", logging.LogDiscard))
+	for _, demoDir := range []string{"", "../../../web/c2pa-demo"} {
+		cfg := ServerConfig{VodRoot: "testdata/assets", LogFormat: logging.LogDiscard, C2PA: true,
+			C2PADemoDir: demoDir}
+		server, err := SetupServer(context.Background(), &cfg)
+		require.NoError(t, err)
+		ts := httptest.NewServer(server.Router)
+
+		_, index := c2paGet(t, ts.URL+"/")
+		_, urlgen := c2paGet(t, ts.URL+"/urlgen/")
+		resp, err := http.Get(ts.URL + "/c2pa/demo") // redirected to /c2pa/demo/
+		require.NoError(t, err)
+		page, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		resp.Body.Close()
+		if demoDir == "" {
+			assert.NotContains(t, string(index), "/c2pa/demo/")
+			assert.NotContains(t, string(urlgen), "/c2pa/demo/")
+			assert.NotEqual(t, http.StatusOK, resp.StatusCode)
+			ts.Close()
+			continue
+		}
+		assert.Contains(t, string(index), "/c2pa/demo/")
+		assert.Contains(t, string(urlgen), "/c2pa/demo/")
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, "no-cache", resp.Header.Get("Cache-Control"))
+		assert.Contains(t, string(page), `<script src="c2pa-demo.js"`)
+		status, js := c2paGet(t, ts.URL+"/c2pa/demo/c2pa-demo.js")
+		require.Equal(t, http.StatusOK, status)
+		assert.Contains(t, string(js), "/livesim2/c2pa_vsi/")
+		assert.Contains(t, string(js), "/livesim2/c2pa_seg/")
+		ts.Close()
+	}
 }

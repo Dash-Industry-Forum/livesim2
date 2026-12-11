@@ -80,6 +80,12 @@ templ welcomePage(wi welcomeInfo) {
 							each getting its own personalized ad pod
 						</li>
 					}
+					if wi.C2PADemo {
+						<li>
+							<a href={ wi.Host + "/c2pa/demo/" }>/c2pa/demo</a> is a C2PA demo: one live stream signed two ways,
+							with VSI and with per-segment manifests, validated segment by segment in two players
+						</li>
+					}
 					<li>
 						<a href={ wi.Host + "/steering/session_status" }>/steering/session_status</a> shows DASH Content
 						Steering live: per-CDN segment requests, current pathway priority, and client-message verification
