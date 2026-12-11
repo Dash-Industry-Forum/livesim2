@@ -551,7 +551,7 @@ func writeLiveSegment(ctx context.Context, log *slog.Logger, w http.ResponseWrit
 			if segSigns {
 				signed, err = signC2PASegMedia(w, cfg, outSeg.seg, outSeg.meta)
 			} else {
-				signed, err = signC2PASegment(outSeg.seg, outSeg.meta)
+				signed, err = signC2PASegment(w, outSeg.seg, outSeg.meta)
 			}
 			if err != nil {
 				return fmt.Errorf("c2pa: %w", err)
