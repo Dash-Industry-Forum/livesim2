@@ -443,6 +443,13 @@ func TestProcessURLCfg(t *testing.T) {
 			},
 			err: "",
 		},
+		{
+			// The livesim1 sidx_ option is not recognized, so it starts the content path.
+			url:         "/livesim2/sidx_1/asset.mpd",
+			nowMS:       0,
+			contentPart: "sidx_1/asset.mpd",
+			wantedCfg:   nil,
+		},
 	}
 
 	for _, c := range cases {

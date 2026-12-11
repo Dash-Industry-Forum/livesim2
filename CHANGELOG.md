@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   DASH-IF IOP simple instead of the unknown profile `urn:com:dashif:dash264`, the thumbnail Adaptation Set has
   `segmentAlignment`, and `cea608.mpd` has the 8 s duration of its segments instead of 1 h.
 
+### Removed
+
+- The URL option `sidx_`, kept from livesim1 but without effect. A URL with it now fails with 404.
+
 ## [1.15.3] - 2026-10-27
 
 ### Changed

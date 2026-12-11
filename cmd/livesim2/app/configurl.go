@@ -126,7 +126,6 @@ type ResponseConfig struct {
 	InsertAdFlag                 bool                 `json:"InsertAdFlag,omitempty"`
 	ContMultiPeriodFlag          bool                 `json:"ContMultiPeriodFlag,omitempty"`
 	SegTimelineMode              SegTimelineMode      `json:"SegTimelineMode,omitempty"`
-	SidxFlag                     bool                 `json:"SidxFlag,omitempty"`
 	SegTimelineLossFlag          bool                 `json:"SegTimelineLossFlag,omitempty"`
 	AvailabilityTimeCompleteFlag bool                 `json:"AvailabilityTimeCompleteFlag,omitempty"`
 	TimeSubsStpp                 []string             `json:"TimeSubsStppLanguages,omitempty"`
@@ -448,8 +447,6 @@ cfgLoop:
 			cfg.LatencyTargetMS = sc.AtoiUint32Ptr(key, val)
 		case "spd": // suggestedPresentationDelay
 			cfg.SuggestedPresentationDelayS = sc.AtoiPtr(key, val)
-		case "sidx": // Insert sidx in each segment
-			cfg.SidxFlag = true
 		case "segtimelineloss": // Segment timeline loss case
 			cfg.SegTimelineLossFlag = true
 		case "chunkdur": // chunk duration in seconds
