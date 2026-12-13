@@ -512,7 +512,7 @@ func TestSGAITimeShiftBufferLimit(t *testing.T) {
 }
 
 func TestSGAIRejectedWithMultiPeriod(t *testing.T) {
-	// sgai must not be combined with periods/xlink/etp/insertad.
+	// sgai must not be combined with periods.
 	_, err := processURLCfg("/livesim2/sgai_30:15/periods_4/asset/Manifest.mpd", 0)
 	assert.Error(t, err)
 }

@@ -173,6 +173,3 @@ opt "c2pa_vsi/segtimeline_1"
 # Content steering
 echo "$L/steer_alpha,beta,gamma;ttl=20;mode=rotate;qbs=1/$T?sessionId=dashcheck2"
 echo "$L/csid_groupA/steer_alpha,beta;ttl=20/$T?sessionId=dashcheck3"
-
-# livesim1 parameters that are accepted but have no effect
-opt "dur_60/init_2/tfdt_32/cont_1/etp_10/etpDuration_60/insertad_1/peroff_1/sidx_1/segtimelineloss_1"

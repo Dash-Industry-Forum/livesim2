@@ -275,7 +275,7 @@ func TestProcessURLCfg(t *testing.T) {
 			nowMS:       0,
 			contentPart: "",
 			wantedCfg:   nil,
-			err:         "url config: svta cannot be combined with periods/xlink/etp/insertad",
+			err:         "url config: svta cannot be combined with periods",
 		},
 		{
 			url:         "/livesim2/svta_30:15/sgai_30:15/asset.mpd",
@@ -443,13 +443,6 @@ func TestProcessURLCfg(t *testing.T) {
 			},
 			err: "",
 		},
-		{
-			// The livesim1 sidx_ option is not recognized, so it starts the content path.
-			url:         "/livesim2/sidx_1/asset.mpd",
-			nowMS:       0,
-			contentPart: "sidx_1/asset.mpd",
-			wantedCfg:   nil,
-		},
 	}
 
 	for _, c := range cases {
@@ -465,6 +458,17 @@ func TestProcessURLCfg(t *testing.T) {
 		if c.wantedCfg != nil {
 			require.Equal(t, c.wantedCfg, cfg)
 		}
+	}
+}
+
+// TestRemovedLivesim1Options checks that livesim1 options that livesim2 never implemented
+// are not recognized, so they start the content path and the request fails with 404.
+func TestRemovedLivesim1Options(t *testing.T) {
+	for _, opt := range []string{"dur_60", "init_2", "tfdt_32", "cont_1", "etp_10", "etpDuration_60",
+		"insertad_1", "peroff_1", "sidx_1", "segtimelineloss_1"} {
+		cfg, err := processURLCfg("/livesim2/"+opt+"/asset.mpd", 0)
+		require.NoError(t, err, opt)
+		assert.Equal(t, opt+"/asset.mpd", cfg.URLContentPart(), opt)
 	}
 }
 

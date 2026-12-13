@@ -41,7 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- The URL option `sidx_`, kept from livesim1 but without effect. A URL with it now fails with 404.
+- The livesim1 URL options `dur_`, `init_`, `tfdt_`, `cont_`, `etp_`, `etpDuration_`, `insertad_`, `peroff_`, `sidx_`
+  and `segtimelineloss_`, which livesim2 accepted but did not implement. A URL with one now fails with 404.
 
 ## [1.15.3] - 2026-10-27
 
