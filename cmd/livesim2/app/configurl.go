@@ -100,20 +100,14 @@ type ResponseConfig struct {
 	URLParts                     []string             `json:"-"`
 	URLContentIdx                int                  `json:"-"`
 	UTCTimingMethods             []UTCTimingMethod    `json:"UTCTimingMethods,omitempty"`
-	PeriodDurations              []int                `json:"PeriodDurations,omitempty"`
 	StartTimeS                   int                  `json:"StartTimeS"`
 	StopTimeS                    *int                 `json:"StopTimeS,omitempty"`
 	TimeOffsetS                  *float64             `json:"TimeOffsetS,omitempty"`
-	InitSegAvailOffsetS          *int                 `json:"InitSegAvailOffsetS,omitempty"`
 	TimeShiftBufferDepthS        *int                 `json:"TimeShiftBufferDepthS,omitempty"`
 	MinimumUpdatePeriodS         *int                 `json:"MinimumUpdatePeriodS,omitempty"`
 	PeriodsPerHour               *int                 `json:"PeriodsPerHour,omitempty"`
 	XlinkPeriods                 bool                 `json:"XlinkPeriods,omitempty"`
-	XlinkPeriodsPerHour          *int                 `json:"XlinkPeriodsPerHour,omitempty"`
 	PeriodId                     string               `json:"PeriodId,omitempty"`
-	EtpPeriodsPerHour            *int                 `json:"EtpPeriodsPerHour,omitempty"`
-	EtpDuration                  *int                 `json:"EtpDuration,omitempty"`
-	PeriodOffset                 *int                 `json:"PeriodOffset,omitempty"`
 	SCTE35                       *SCTE35Config        `json:"SCTE35,omitempty"`
 	StartNr                      *uint32              `json:"StartNr,omitempty"`
 	SuggestedPresentationDelayS  *int                 `json:"SuggestedPresentationDelayS,omitempty"`
@@ -121,12 +115,8 @@ type ResponseConfig struct {
 	ChunkDurS                    *float64             `json:"ChunkDurS,omitempty"`
 	LatencyTargetMS              *uint32              `json:"LatencyTargetMS,omitempty"`
 	AddLocationFlag              bool                 `json:"AddLocationFlag,omitempty"`
-	Tfdt32Flag                   bool                 `json:"Tfdt32Flag,omitempty"`
-	ContUpdateFlag               bool                 `json:"ContUpdateFlag,omitempty"`
-	InsertAdFlag                 bool                 `json:"InsertAdFlag,omitempty"`
 	ContMultiPeriodFlag          bool                 `json:"ContMultiPeriodFlag,omitempty"`
 	SegTimelineMode              SegTimelineMode      `json:"SegTimelineMode,omitempty"`
-	SegTimelineLossFlag          bool                 `json:"SegTimelineLossFlag,omitempty"`
 	AvailabilityTimeCompleteFlag bool                 `json:"AvailabilityTimeCompleteFlag,omitempty"`
 	TimeSubsStpp                 []string             `json:"TimeSubsStppLanguages,omitempty"`
 	TimeSubsWvtt                 []string             `json:"TimeSubsWvttLanguages,omitempty"`
@@ -331,10 +321,9 @@ func (rc *ResponseConfig) lowLatencyChunked() bool {
 	return !rc.AvailabilityTimeCompleteFlag && ato > 0 && !math.IsInf(ato, +1)
 }
 
-// addsPeriods reports whether an option adds Periods to the MPD as time goes on.
+// addsPeriods reports whether an option (periods_) adds Periods to the MPD as time goes on.
 func (rc *ResponseConfig) addsPeriods() bool {
-	return rc.PeriodsPerHour != nil || rc.XlinkPeriodsPerHour != nil ||
-		rc.EtpPeriodsPerHour != nil || rc.InsertAdFlag
+	return rc.PeriodsPerHour != nil
 }
 
 // getStartNr for MPD. Default value if not set is 1.
@@ -382,33 +371,18 @@ cfgLoop:
 			cfg.StopTimeS = sc.AtoiPtr(key, val)
 			*cfg.StopTimeS += ms2S(nowMS)
 			cfg.AddLocationFlag = true
-		case "dur": // Adds a presentation duration for multiple periods
-			cfg.PeriodDurations = append(cfg.PeriodDurations, sc.Atoi(key, val))
 		case "timeoffset": //Time offset in seconds versus NTP
 			cfg.TimeOffsetS = sc.Atof(key, val)
-		case "init": // Make the init segment available earlier
-			cfg.InitSegAvailOffsetS = sc.AtoiPtr(key, val)
 		case "tsbd": // Timeshift Buffer Depth
 			cfg.TimeShiftBufferDepthS = sc.AtoiPtr(key, val)
 		case "mup": //minimum update period (in s)
 			cfg.MinimumUpdatePeriodS = sc.AtoiPtr(key, val)
 		case "modulo": // Make a number of time-limited sessions every hour
 			return nil, fmt.Errorf("option %q not implemented", key)
-		case "tfdt": // Use 32-bit tfdt (which means that AST must be more recent as well)
-			cfg.Tfdt32Flag = true
-		case "cont": // Continuous update of MPD AST and segNr
-			cfg.ContUpdateFlag = true
 		case "periods": // Make n periods per hour
 			cfg.PeriodsPerHour = sc.AtoiPtr(key, val)
 		case "xlink": // Make periods access via xlink
-			// cfg.XlinkPeriodsPerHour = sc.AtoiPtr(key, val)
 			cfg.XlinkPeriods = true
-		case "etp": // Early terminated periods per hour
-			cfg.EtpPeriodsPerHour = sc.AtoiPtr(key, val)
-		case "etpDuration": // Add a presentation duration for multiple periods
-			cfg.EtpDuration = sc.AtoiPtr(key, val)
-		case "insertad": // insert an ad via xlink
-			cfg.InsertAdFlag = true
 		case "continuous": // Only valid when periods_per_hour is set
 			cfg.ContMultiPeriodFlag = true
 		case "segtimeline":
@@ -429,8 +403,6 @@ cfgLoop:
 			} else {
 				cfg.SegTimelineMode = SegTimelineModeNr
 			}
-		case "peroff": // Set the period offset
-			cfg.PeriodOffset = sc.AtoiPtr(key, val)
 		case "scte35": // SCTE-35 ad-avail signaling: 1|2|3, or <off>:<dur>[,...][;k=v...]
 			cfg.SCTE35 = sc.ParseSCTE35Config(key, val)
 		case "utc": // Get hyphen-separated list of utc-timing methods and make into list
@@ -447,8 +419,6 @@ cfgLoop:
 			cfg.LatencyTargetMS = sc.AtoiUint32Ptr(key, val)
 		case "spd": // suggestedPresentationDelay
 			cfg.SuggestedPresentationDelayS = sc.AtoiPtr(key, val)
-		case "segtimelineloss": // Segment timeline loss case
-			cfg.SegTimelineLossFlag = true
 		case "chunkdur": // chunk duration in seconds
 			cfg.ChunkDurS = sc.AtofPosPtr(key, val)
 			cfg.AvailabilityTimeCompleteFlag = false

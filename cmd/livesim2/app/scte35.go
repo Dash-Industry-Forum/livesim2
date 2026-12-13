@@ -564,7 +564,7 @@ func verifyAdSignaling(cfg *ResponseConfig) error {
 		// presentation times that are no longer rebased, so the multi-period options are out
 		// for any signaling that goes into the MPD. Inband-only signaling is unaffected.
 		if multiPeriod && a.inMPD {
-			return fmt.Errorf("%s cannot be combined with periods/xlink/etp/insertad", a.opt)
+			return fmt.Errorf("%s cannot be combined with periods", a.opt)
 		}
 	}
 	if cfg.SGAI != nil && cfg.SVTA != nil {
