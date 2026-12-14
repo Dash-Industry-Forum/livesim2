@@ -66,7 +66,7 @@ type SGAIConfig struct {
 //
 // Grammar: ( <off>:<dur>[,<off>:<dur>...] | p<period>:<dur> )[;key=val;...]
 // or, for a preroll without other breaks: preroll=<dur>[;key=val;...]
-// keys: skipafter=<s>, nojump=<0|1|2>, clip=<0|1>, startWithOffset=<0|1>,
+// keys: skipafter=<s>, nojump=<0|1|2>, clip=<0|1>, startwithoffset=<0|1>,
 // once=<0|1>, resolve=<s>, ep=<path>, svta=<0|1|remote>, preroll=<dur>
 //
 // Examples: 30:15;skipafter=5;nojump=2  => one 15s break 30s in, skippable after 5s,
@@ -125,14 +125,14 @@ func CreateSGAIConfig(val string) (*SGAIConfig, error) {
 			default:
 				return nil, fmt.Errorf("sgai clip %q: must be 0 or 1", v)
 			}
-		case "startWithOffset":
+		case "startwithoffset":
 			switch v {
 			case "1", "true":
 				cfg.StartWithOffset = true
 			case "0", "false":
 				cfg.StartWithOffset = false
 			default:
-				return nil, fmt.Errorf("sgai startWithOffset %q: must be 0 or 1", v)
+				return nil, fmt.Errorf("sgai startwithoffset %q: must be 0 or 1", v)
 			}
 		case "once":
 			cfg.ExecuteOnce = v == "1" || v == "true"
@@ -245,9 +245,10 @@ const sgaiPrerollEndEpochS = 4102444800
 // period start, with a duration that runs to 2100-01-01 (see sgaiPrerollEndEpochS), while
 // ReplacePresentation@maxDuration is the preroll duration, as in Annex G.23. Whenever a viewer
 // joins, the playhead is inside the event, so the player executes it when playback starts.
-// The preroll ReplacePresentation always has @clip=false and @startWithOffset=false, so that
-// it plays in full from the beginning, and @executeOnce=true, so that it plays only once.
+// The preroll ReplacePresentation always has @clip=false, so that  it plays in full from
+// the beginning, and @executeOnce=true, so that it plays only once.
 // The clip, startWithOffset and once options apply to regular breaks only.
+// startWithOffset is ignored for preroll since it shall not be used if @clip=false.
 func addSGAIReplaceEvents(mpd *m.MPD, period *m.Period, cfg *ResponseConfig, nowMS int) {
 	if cfg.SGAI == nil {
 		return
@@ -279,7 +280,7 @@ func addSGAIReplaceEvents(mpd *m.MPD, period *m.Period, cfg *ResponseConfig, now
 	for _, b := range all {
 		evDurS := int64(b.durS)
 		clip, executeOnce := cfg.SGAI.Clip, cfg.SGAI.ExecuteOnce
-		startWithOffset := cfg.SGAI.StartWithOffset
+		startWithOffset := cfg.SGAI.StartWithOffset && clip
 		if cfg.SGAI.PrerollS > 0 && b.id == sgaiPrerollID {
 			evDurS = sgaiPrerollEndEpochS - int64(cfg.StartTimeS)
 			// The preroll must play in full from the beginning, and only once.

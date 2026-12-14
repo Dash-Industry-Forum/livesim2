@@ -108,15 +108,16 @@ func TestCreateSGAIConfig(t *testing.T) {
 		{name: "clip=0 accepted (renders clip=false)", val: "30:15;clip=0", ok: true,
 			check: func(t *testing.T, c *SGAIConfig) { assert.False(t, c.Clip) }},
 		{name: "clip=2 rejected", val: "30:15;clip=2", ok: false},
-		{name: "startWithOffset=1", val: "30:15;startWithOffset=1", ok: true,
+		{name: "startwithoffset=1", val: "30:15;startwithoffset=1", ok: true,
 			check: func(t *testing.T, c *SGAIConfig) { assert.True(t, c.StartWithOffset) }},
-		{name: "startWithOffset=true", val: "30:15;startWithOffset=true", ok: true,
+		{name: "startwithoffset=true", val: "30:15;startwithoffset=true", ok: true,
 			check: func(t *testing.T, c *SGAIConfig) { assert.True(t, c.StartWithOffset) }},
-		{name: "startWithOffset=0", val: "30:15;startWithOffset=1;startWithOffset=0", ok: true,
+		{name: "startwithoffset=0", val: "30:15;startwithoffset=1;startwithoffset=0", ok: true,
 			check: func(t *testing.T, c *SGAIConfig) { assert.False(t, c.StartWithOffset) }},
-		{name: "startWithOffset=false", val: "30:15;startWithOffset=1;startWithOffset=false", ok: true,
+		{name: "startwithoffset=false", val: "30:15;startwithoffset=1;startwithoffset=false", ok: true,
 			check: func(t *testing.T, c *SGAIConfig) { assert.False(t, c.StartWithOffset) }},
-		{name: "bad startWithOffset", val: "30:15;startWithOffset=2", ok: false},
+		{name: "bad startwithoffset", val: "30:15;startwithoffset=2", ok: false},
+		{name: "camel-case option rejected", val: "30:15;startWithOffset=1", ok: false},
 		{name: "ep protocol-relative rejected", val: "30:15;ep=//evil.com", ok: false},
 		{name: "ep no leading slash rejected", val: "30:15;ep=evil", ok: false},
 		{name: "ep with userinfo rejected", val: "30:15;ep=/a@evil.com", ok: false},
@@ -143,8 +144,9 @@ func TestSGAIStartWithOffset(t *testing.T) {
 		want bool
 	}{
 		{name: "default"},
-		{name: "disabled", opt: ";startWithOffset=0"},
-		{name: "enabled", opt: ";startWithOffset=1", want: true},
+		{name: "disabled", opt: ";startwithoffset=0"},
+		{name: "enabled", opt: ";startwithoffset=1", want: true},
+		{name: "ignored when clip is false", opt: ";clip=0;startwithoffset=1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := processURLCfg("/livesim2/sgai_30:15;preroll=10"+tc.opt+"/asset/Manifest.mpd", 0)
