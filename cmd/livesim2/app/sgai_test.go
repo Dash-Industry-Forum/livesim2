@@ -117,6 +117,14 @@ func TestCreateSGAIConfig(t *testing.T) {
 		{name: "startwithoffset=false", val: "30:15;startwithoffset=1;startwithoffset=false", ok: true,
 			check: func(t *testing.T, c *SGAIConfig) { assert.False(t, c.StartWithOffset) }},
 		{name: "bad startwithoffset", val: "30:15;startwithoffset=2", ok: false},
+		{name: "startwithoffset=1 with clip=0 rejected", val: "30:15;clip=0;startwithoffset=1", ok: false},
+		{name: "clip=0 after startwithoffset=1 rejected", val: "30:15;startwithoffset=1;clip=0", ok: false},
+		{name: "startwithoffset=1 with clip=0 and preroll rejected", val: "preroll=10;clip=0;startwithoffset=1",
+			ok: false},
+		{name: "startwithoffset=0 with clip=0 accepted", val: "30:15;clip=0;startwithoffset=0", ok: true,
+			check: func(t *testing.T, c *SGAIConfig) { assert.False(t, c.StartWithOffset) }},
+		{name: "startwithoffset=1 with clip=1 accepted", val: "30:15;clip=1;startwithoffset=1", ok: true,
+			check: func(t *testing.T, c *SGAIConfig) { assert.True(t, c.Clip && c.StartWithOffset) }},
 		{name: "camel-case option rejected", val: "30:15;startWithOffset=1", ok: false},
 		{name: "ep protocol-relative rejected", val: "30:15;ep=//evil.com", ok: false},
 		{name: "ep no leading slash rejected", val: "30:15;ep=evil", ok: false},
@@ -146,7 +154,7 @@ func TestSGAIStartWithOffset(t *testing.T) {
 		{name: "default"},
 		{name: "disabled", opt: ";startwithoffset=0"},
 		{name: "enabled", opt: ";startwithoffset=1", want: true},
-		{name: "ignored when clip is false", opt: ";clip=0;startwithoffset=1"},
+		{name: "clip=0 without startwithoffset", opt: ";clip=0;startwithoffset=0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := processURLCfg("/livesim2/sgai_30:15;preroll=10"+tc.opt+"/asset/Manifest.mpd", 0)
@@ -173,6 +181,10 @@ func TestSGAIStartWithOffset(t *testing.T) {
 			}
 		})
 	}
+	t.Run("rejected with clip=0", func(t *testing.T) {
+		_, err := processURLCfg("/livesim2/sgai_30:15;clip=0;startwithoffset=1/asset/Manifest.mpd", 0)
+		require.ErrorContains(t, err, "startwithoffset=1 cannot be combined with clip=0")
+	})
 }
 
 func TestAddSGAIReplaceEvents(t *testing.T) {
