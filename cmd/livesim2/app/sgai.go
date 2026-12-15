@@ -55,7 +55,7 @@ type SGAIConfig struct {
 	SkipAfterS      *int   `json:"SkipAfterS,omitempty"`
 	NoJump          int32  `json:"NoJump,omitempty"`
 	Clip            bool   `json:"Clip"`
-	StartWithOffset bool   `json:"StartWithOffset"`
+	StartWithOffset bool   `json:"StartWithOffset"` // @startWithOffset on the regular breaks, only with Clip
 	ExecuteOnce     bool   `json:"ExecuteOnce"`
 	SVTA            bool   `json:"SVTA,omitempty"`       // add SVTA2053 signaling to the List MPD
 	SVTARemote      bool   `json:"SVTARemote,omitempty"` // with $remote.tracking instead of inline tracking
@@ -245,10 +245,11 @@ const sgaiPrerollEndEpochS = 4102444800
 // period start, with a duration that runs to 2100-01-01 (see sgaiPrerollEndEpochS), while
 // ReplacePresentation@maxDuration is the preroll duration, as in Annex G.23. Whenever a viewer
 // joins, the playhead is inside the event, so the player executes it when playback starts.
-// The preroll ReplacePresentation always has @clip=false, so that  it plays in full from
-// the beginning, and @executeOnce=true, so that it plays only once.
-// The clip, startWithOffset and once options apply to regular breaks only.
-// startWithOffset is ignored for preroll since it shall not be used if @clip=false.
+// The preroll ReplacePresentation always has @clip=false, so that it plays in full, and
+// @executeOnce=true, so that it plays only once, whatever the clip, startwithoffset and once
+// settings (which apply to the regular breaks only). Since @startWithOffset must not be used
+// with @clip=false (Table 62), it is left out of the preroll and of all breaks with clip=0,
+// so the preroll always starts from the beginning.
 func addSGAIReplaceEvents(mpd *m.MPD, period *m.Period, cfg *ResponseConfig, nowMS int) {
 	if cfg.SGAI == nil {
 		return

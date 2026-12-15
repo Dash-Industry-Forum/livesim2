@@ -405,8 +405,8 @@ templ urlgenPage(d urlGenData) {
 								<li><it>nojump=&lt;0|1|2&gt;</it> &mdash; restrict skipping the break by seeking (default 0)</li>
 								<li><it>clip=&lt;0|1&gt;</it> &mdash; clip the replaced main content (default 1)</li>
 								<li>
-								  <it>startwithoffset=&lt;0|1&gt;</it> &mdash; start the break at an offset (playhead position) instead of
-								  its beginning (default 0; ignored for preroll and when <code>clip=0</code>)
+									<it>startwithoffset=&lt;0|1&gt;</it> &mdash; signal startWithOffset, so that a player that executes a
+									break late starts the ad pod at the same offset (default 0; ignored with <code>clip=0</code> and for the preroll)
 								</li>
 								<li><it>once=&lt;0|1&gt;</it> &mdash; each event executes only once (default 1)</li>
 								<li>
