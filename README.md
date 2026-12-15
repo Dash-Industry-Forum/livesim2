@@ -610,7 +610,7 @@ Enable it with the `sgai_` URL option, which schedules the breaks:
   seeks back into one can have it replaced as well.
 - Options are appended with `;key=val`: `skipafter=<s>`, `nojump=<0|1|2>`, `clip=<0|1>`,
   `startwithoffset=<0|1>` (signal `@startWithOffset`, so that a player that executes a break late
-  starts the ad pod at the same offset; ignored with `clip=0`), `once=<0|1>`, `resolve=<s>`
+  starts the ad pod at the same offset; an error with `clip=0`), `once=<0|1>`, `resolve=<s>`
   (earliest resolution offset), `ep=<path>` (ad endpoint, default `/sgai/ads.mpd`),
   `svta=<0|1|remote>` (add SVTA2053 ad-creative signaling to the returned ad pod, see
   [below](#svta2053-ad-creative-signaling)). For example `sgai_p60:20;skipafter=5`.

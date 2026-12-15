@@ -68,6 +68,7 @@ type SGAIConfig struct {
 // or, for a preroll without other breaks: preroll=<dur>[;key=val;...]
 // keys: skipafter=<s>, nojump=<0|1|2>, clip=<0|1>, startwithoffset=<0|1>,
 // once=<0|1>, resolve=<s>, ep=<path>, svta=<0|1|remote>, preroll=<dur>
+// startwithoffset=1 cannot be combined with clip=0 (ISO/IEC 23009-1:2026 Table 62).
 //
 // Examples: 30:15;skipafter=5;nojump=2  => one 15s break 30s in, skippable after 5s,
 // not skippable by seeking, latest such event wins.
@@ -173,6 +174,9 @@ func CreateSGAIConfig(val string) (*SGAIConfig, error) {
 	if cfg.empty() && cfg.PrerollS == 0 {
 		return nil, fmt.Errorf("sgai config %q has no breaks and no preroll", val)
 	}
+	if cfg.StartWithOffset && !cfg.Clip {
+		return nil, fmt.Errorf("sgai config %q: startwithoffset=1 cannot be combined with clip=0", val)
+	}
 	if cfg.PrerollS > 0 && len(cfg.Breaks) > 0 && cfg.Breaks[0].OffsetS < cfg.PrerollS {
 		return nil, fmt.Errorf("sgai config %q: first break overlaps the preroll", val)
 	}
@@ -248,8 +252,9 @@ const sgaiPrerollEndEpochS = 4102444800
 // The preroll ReplacePresentation always has @clip=false, so that it plays in full, and
 // @executeOnce=true, so that it plays only once, whatever the clip, startwithoffset and once
 // settings (which apply to the regular breaks only). Since @startWithOffset must not be used
-// with @clip=false (Table 62), it is left out of the preroll and of all breaks with clip=0,
-// so the preroll always starts from the beginning.
+// with @clip=false (Table 62), the preroll never has it, so it always starts from the
+// beginning. CreateSGAIConfig rejects startwithoffset=1 with clip=0, and the check below
+// also keeps a config built without it from producing that combination.
 func addSGAIReplaceEvents(mpd *m.MPD, period *m.Period, cfg *ResponseConfig, nowMS int) {
 	if cfg.SGAI == nil {
 		return
