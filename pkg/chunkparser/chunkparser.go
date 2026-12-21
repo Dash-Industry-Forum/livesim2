@@ -15,10 +15,11 @@ var ErrChunkTooLarge = errors.New("chunk too large")
 const minGrowth = 32 * 1024
 
 // MP4ChunkParser is a parser for fragmented mp4 content.
-// The callback is called on end of segment of end of fragment (chunk) if fragments are detected.
+// The callback is called for an init segment and for each chunk (boxes ending with an mdat).
 type MP4ChunkParser struct {
 	r          io.Reader
 	callBack   func(cd ChunkData) error
+	boxCB      func(boxType string, box []byte) error
 	buf        []byte
 	contentEnd int
 	eof        bool // r has returned io.EOF
@@ -43,8 +44,21 @@ func (p *MP4ChunkParser) SetMaxChunkSize(maxSize int) {
 	p.maxChunk = maxSize
 }
 
-// Parse parses mp4 content from a reader and sends fragments (ending with mdat) via callback.
-// Init segments are detected by the presence of a moov box.
+// SetBoxCallback sets a function that Parse calls with the type and bytes of each top-level
+// box as soon as the box is complete, before the chunk it belongs to is sent. A receiver can
+// use it to see from a styp box that a new segment starts, before the first chunk of that
+// segment is complete, and so know that the segment before it is complete.
+// The box bytes are only valid during the call.
+func (p *MP4ChunkParser) SetBoxCallback(cb func(boxType string, box []byte) error) {
+	p.boxCB = cb
+}
+
+// Parse parses mp4 content from a reader and sends it in parts via callback:
+// init segments, and chunks that end with an mdat box.
+// An init segment is detected by its moov box. It ends where the media that follows it
+// starts, with a styp, sidx, ssix, prft, emsg or moof box, so that content that carries
+// an init segment and media segments, such as a request that sends a whole track, gives
+// the init segment on its own. Each media segment starts a new chunk.
 // The parsing continues until EOF is reached, or an error occurs.
 // The content must end with a complete box. Since the box sizes give the number of
 // bytes to expect, content that ends inside a box, such as a segment that was cut
@@ -78,6 +92,15 @@ func (p *MP4ChunkParser) Parse() error {
 		if size < 8 {
 			return fmt.Errorf("%s box size %d not supported", boxType, size)
 		}
+		if cd.IsInitSegment && startsMedia(boxType) {
+			// The init segment ends where the media starts.
+			err := p.emit(&cd, boxStart)
+			if err != nil {
+				return err
+			}
+			boxStart = 0
+			continue
+		}
 		boxEnd := boxStart + size
 		err = p.readUntil(boxEnd)
 		if err == io.EOF {
@@ -86,24 +109,49 @@ func (p *MP4ChunkParser) Parse() error {
 		if err != nil {
 			return err
 		}
+		if p.boxCB != nil {
+			err := p.boxCB(boxType, p.buf[boxStart:boxEnd])
+			if err != nil {
+				return err
+			}
+		}
 		switch boxType {
 		case "moov":
 			cd.IsInitSegment = true
 		case "mdat":
 			// mdat is complete
-			cd.Data = p.buf[:boxEnd]
-			err := p.callBack(cd)
+			err := p.emit(&cd, boxEnd)
 			if err != nil {
 				return err
 			}
-			// Reset for next chunk
-			cd.Start += uint32(boxEnd)
-			cd.Data = nil
-			copy(p.buf, p.buf[boxEnd:p.contentEnd])
-			p.contentEnd -= boxEnd
 			boxEnd = 0
 		}
 		boxStart = boxEnd
+	}
+}
+
+// emit sends the first n bytes of the buffer via callback and removes them from the buffer.
+func (p *MP4ChunkParser) emit(cd *ChunkData, n int) error {
+	cd.Data = p.buf[:n]
+	err := p.callBack(*cd)
+	if err != nil {
+		return err
+	}
+	cd.Start += uint32(n)
+	cd.Data = nil
+	cd.IsInitSegment = false
+	copy(p.buf, p.buf[n:p.contentEnd])
+	p.contentEnd -= n
+	return nil
+}
+
+// startsMedia tells if a box of type boxType can start a media segment or chunk.
+func startsMedia(boxType string) bool {
+	switch boxType {
+	case "styp", "sidx", "ssix", "prft", "emsg", "moof":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -145,8 +193,8 @@ func (p *MP4ChunkParser) readUntil(contentEnd int) error {
 	return nil
 }
 
-// ChunkData provides a raw fmp4 chunk or a full segment.
-// Start provides an offset in bytes in the segment.
+// ChunkData provides a raw fmp4 chunk or an init segment.
+// Start provides the offset in bytes of Data in the parsed content.
 type ChunkData struct {
 	Start         uint32
 	IsInitSegment bool

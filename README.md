@@ -505,7 +505,8 @@ Fields:
 
 A standalone receiver tool is included at `cmd/cmaf-ingest-receiver/` for testing CMAF ingest.
 It receives CMAF segments sent by livesim2 (or other CMAF sources) and stores them locally,
-generating MPD manifests automatically.
+generating MPD manifests automatically. A request may carry one segment, or the CMAF header and
+several segments of a track, each starting with a `styp` box; each segment is stored on its own.
 
 Build with:
 

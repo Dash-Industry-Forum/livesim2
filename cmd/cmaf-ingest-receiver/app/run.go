@@ -35,8 +35,16 @@ In both cases, the names and paths of the generated files will be
 * storage/channel/track/init.cmf?
 * storage/channel/track/sequenceNr.cmf?
 
-where sequenceNr is extracted from the mdhd box in the segment.
+where sequenceNr is extracted from the mfhd box in the segment.
 These numbers are assumed to increase by one for each segment.
+
+A request may carry one segment, or the init segment and several media segments of a
+track, as when the whole track is sent in one long-running request. A styp box starts a
+new segment, unless its brands say that it only starts a CMAF fragment or chunk (cmff,
+cmfl or cmfr without cmfs). Media that follows the init segment in the same request must
+start with a styp box that starts a segment, or the request is answered with 400, since
+its segments cannot be found. Media in a request without the init segment and without
+such styp boxes is stored as one segment. An mfra box after the last segment is accepted.
 
 The availabilityTimeOffset is extracted from the init segment if later than or equal
 to 1970-01-01. If not, the availabilityTimeOffset is set to 0 (interpreted as 1970-01-01).

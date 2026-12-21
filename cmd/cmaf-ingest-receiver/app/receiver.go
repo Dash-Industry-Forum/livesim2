@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -132,15 +133,63 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 	var filePath string
 
 	trName := stream.trName
-	ch.mu.RLock()
-	masterTimescale := ch.masterTimescale
-	masterSegDur := ch.masterSegDuration
-	masterTimeShift := ch.masterTimeShift
-	masterSeqNrShift := ch.masterSeqNrShift
-	ch.mu.RUnlock()
+	// A request can carry an init segment and several media segments, such as when a whole
+	// track is sent in one request. Each is stored in its own file. The values of the master
+	// track are read at the start of each media segment, since the first segments of the
+	// master track set them.
+	var masterTimescale, masterSegDur uint32
+	var masterTimeShift, masterSeqNrShift int64
+	rsd := &recSegData{name: trName}
 
-	rsd := &recSegData{name: stream.trName,
-		shouldBeShifted: masterTimeShift != 0 || masterSeqNrShift != 0,
+	// finishSegment closes the file of the media segment being received, which is then
+	// complete, and passes the segment to the channel.
+	finishSegment := func() {
+		if ofh == nil {
+			return
+		}
+		finalClose(ofh)
+		ofh = nil
+		if rsd.chunkNr > 0 {
+			rsd.isComplete = true
+			rsd.dur = rsd.totDur
+			if masterSegDur != 0 && !rsd.isLmsg {
+				warnIfShortSegment(log, ch.trDatas[trName], rsd, masterSegDur, masterTimescale)
+			}
+			ch.addCompleteSegData(*rsd)
+		}
+		rsd = &recSegData{name: trName}
+	}
+	// The media segment being received is complete when a styp box starts a new segment, an
+	// ftyp or moov box starts an init segment, or an mfra box ends the stream. Media that
+	// follows an init segment in the same request must start with a styp box that starts a
+	// segment, since the segments of the request cannot be told apart otherwise.
+	afterInit := false
+	boxCallback := func(boxType string, box []byte) error {
+		switch boxType {
+		case "ftyp", "mfra":
+			finishSegment()
+		case "moov":
+			finishSegment()
+			afterInit = true
+		case "styp":
+			starts, err := startsSegment(box)
+			if err != nil {
+				return err
+			}
+			if starts {
+				finishSegment()
+				afterInit = false
+				return nil
+			}
+			if afterInit {
+				return fmt.Errorf("%w: its styp box starts a CMAF chunk or fragment", errNoSegmentStart)
+			}
+		case "sidx", "ssix", "prft", "emsg", "moof":
+			if afterInit {
+				return fmt.Errorf("%w: it starts with a %s box", errNoSegmentStart, boxType)
+			}
+		}
+		return nil
 	}
 
 	defaultDur := new(uint32(0))
@@ -175,12 +224,17 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 			if err != nil {
 				return fmt.Errorf("failed to decode chunk %d: %w", rsd.chunkNr, err)
 			}
-			log.Debug("Media chunk received", "chunkNr", rsd.chunkNr, "chName", stream.chName, "trName", trName)
-
+			if len(chunk.Segments) == 0 && chunk.Mfra != nil {
+				// An mfra box after the last segment ends the stream (DASH-IF Ingest 6.2 item 7).
+				// FFmpeg also writes one at the end of fragmented MP4 output.
+				log.Debug("mfra box received")
+				return nil
+			}
 			if len(chunk.Segments) == 0 || len(chunk.Segments[0].Fragments) == 0 {
 				return fmt.Errorf("no segments or fragments in chunk")
 			}
 			seg := chunk.Segments[0]
+			log.Debug("Media chunk received", "chunkNr", rsd.chunkNr, "chName", stream.chName, "trName", trName)
 			moof := seg.Fragments[0].Moof
 			trd, ok := ch.trDatas[trName]
 			if !ok {
@@ -197,6 +251,13 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 			}
 
 			if rsd.chunkNr == 0 {
+				ch.mu.RLock()
+				masterTimescale = ch.masterTimescale
+				masterSegDur = ch.masterSegDuration
+				masterTimeShift = ch.masterTimeShift
+				masterSeqNrShift = ch.masterSeqNrShift
+				ch.mu.RUnlock()
+				rsd.shouldBeShifted = masterTimeShift != 0 || masterSeqNrShift != 0
 				// Create new file path based on sequence number and startNr of channel
 				// The outgoing sequence number should be
 				// (baseMediaTime - startTime) / segmentDuration - startNr
@@ -302,6 +363,12 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 		if n != len(data) {
 			return fmt.Errorf("failed to write all chunk bytes %d of %d", n, len(data))
 		}
+		if cd.IsInitSegment {
+			// The parser sends the init segment whole.
+			finalClose(ofh)
+			ofh = nil
+			return nil
+		}
 		rsd.totSize += uint32(n)
 		return nil
 	}
@@ -320,6 +387,7 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 	if ch.receiveNrRaws == 0 {
 		p := chunkparser.NewMP4ChunkParser(req.Body, buf, chunkParserCallback)
 		p.SetMaxChunkSize(maxBufSize)
+		p.SetBoxCallback(boxCallback)
 		err = p.Parse()
 		if err == nil && contentLength > 0 && nrReceived != int(contentLength) {
 			err = fmt.Errorf("received %d of %d bytes: %w", nrReceived, contentLength, io.ErrUnexpectedEOF)
@@ -327,6 +395,7 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 		if err != nil {
 			if ofh != nil {
 				// Do not keep the part of the segment that was written before the error.
+				// Segments of the request that were complete before it are kept.
 				finalClose(ofh)
 				if rmErr := os.Remove(filePath); rmErr != nil {
 					log.Warn("Failed to remove incomplete file", "path", filePath, "err", rmErr)
@@ -335,6 +404,13 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 			if errors.Is(err, chunkparser.ErrChunkTooLarge) {
 				log.Error("Chunk too large", "err", err)
 				http.Error(w, "Chunk too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			if errors.Is(err, errNoSegmentStart) {
+				log.Error("Segments cannot be found", "err", err)
+				http.Error(w, "The segments after the CMAF header in a request must start with a styp box "+
+					"that starts a segment, since they cannot be told apart otherwise. Send each segment "+
+					"in a request of its own, or start each with such a styp box.", http.StatusBadRequest)
 				return
 			}
 			if errors.Is(err, io.ErrUnexpectedEOF) {
@@ -348,18 +424,7 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 			http.Error(w, "Failed to parse MP4 chunk", http.StatusInternalServerError)
 			return
 		}
-		if ofh != nil {
-			defer finalClose(ofh)
-		}
-		if rsd.chunkNr > 0 {
-			rsd.isComplete = true
-			rsd.dur = rsd.totDur
-			if masterSegDur != 0 && !rsd.isLmsg {
-				warnIfShortSegment(log, ch.trDatas[trName], rsd, masterSegDur, masterTimescale)
-			}
-			ch.addCompleteSegData(*rsd)
-		}
-
+		finishSegment()
 		w.WriteHeader(http.StatusOK)
 		return
 	}
@@ -446,6 +511,34 @@ func warnIfShortSegment(log *slog.Logger, trd *trData, rsd *recSegData, masterSe
 		log.Warn("Segment shorter than the segment duration, possibly incomplete",
 			"seqNr", rsd.seqNr, "dur", rsd.totDur, "segDur", segDur, "timescale", trd.timeScaleOut)
 	}
+}
+
+// errNoSegmentStart is returned for media that follows the CMAF header in a request without a
+// styp box that starts a segment, since the segments of the request cannot be found then.
+var errNoSegmentStart = errors.New("the media after the CMAF header does not start a segment")
+
+// startsSegment tells if a styp box starts a CMAF segment. A styp box can also start a CMAF
+// fragment or chunk, as its brands cmff, cmfl and cmfr say, and then it starts a segment only
+// if it also has the segment brand cmfs (ISO/IEC 23000-19:2024, 7.3.2 and 7.3.3). A styp box
+// with none of these brands, such as one with only the DASH brands msdh and msix, starts a
+// segment.
+func startsSegment(styp []byte) (bool, error) {
+	box, err := mp4.DecodeBoxSR(0, bits.NewFixedSliceReader(styp))
+	if err != nil {
+		return false, fmt.Errorf("decode styp box: %w", err)
+	}
+	s, ok := box.(*mp4.StypBox)
+	if !ok {
+		return false, fmt.Errorf("%s box is not a styp box", box.Type())
+	}
+	brands := append([]string{s.MajorBrand()}, s.CompatibleBrands()...)
+	if slices.Contains(brands, "cmfs") {
+		return true, nil
+	}
+	isChunkOrFragment := slices.ContainsFunc(brands, func(b string) bool {
+		return b == "cmff" || b == "cmfl" || b == "cmfr"
+	})
+	return !isChunkOrFragment, nil
 }
 
 func discardUpload(w http.ResponseWriter, req *http.Request, statusCode int) {
