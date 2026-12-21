@@ -2,6 +2,7 @@ package chunkparser
 
 import (
 	"bytes"
+	"encoding/binary"
 	"io"
 	"os"
 	"testing"
@@ -103,6 +104,84 @@ func TestChunkParserIncomplete(t *testing.T) {
 				require.Equal(t, data[:ends[c.nrChunks]], received, "data of the complete chunks")
 			})
 		}
+	}
+}
+
+// TestChunkParserInitAndSegments checks content that carries an init segment and media
+// segments, as a request that sends a whole track does: the init segment comes on its own,
+// and every chunk after it is media, also after a second init segment. The box callback
+// gets each complete box once, after the parts before the box have been sent.
+func TestChunkParserInitAndSegments(t *testing.T) {
+	initData, err := os.ReadFile("testdata/video_init.mp4")
+	require.NoError(t, err)
+	segData, err := os.ReadFile("testdata/3_chunked.m4s")
+	require.NoError(t, err)
+	// The four chunks of the segment end after 3769, 7037, 10625 and 13786 bytes.
+	segChunkEnds := []int{3769, 7037, 10625, 13786}
+	var data []byte
+	type part struct {
+		isInit bool
+		start  int
+		end    int
+	}
+	var want []part
+	// wantEvents lists the box starts and the parts sent, in order.
+	var wantEvents []string
+	addInit := func() {
+		want = append(want, part{true, len(data), len(data) + len(initData)})
+		data = append(data, initData...)
+		wantEvents = append(wantEvents, "ftyp", "moov", "init")
+	}
+	addSegment := func() {
+		start := 0
+		for _, end := range segChunkEnds {
+			want = append(want, part{false, len(data) + start, len(data) + end})
+			start = end
+		}
+		data = append(data, segData...)
+		wantEvents = append(wantEvents, "styp")
+		for range segChunkEnds {
+			wantEvents = append(wantEvents, "moof", "mdat", "chunk")
+		}
+	}
+	addInit()
+	addSegment()
+	addSegment()
+	addInit()
+	addSegment()
+
+	readers := []struct {
+		name      string
+		newReader func([]byte) io.Reader
+	}{
+		{"all at once", func(b []byte) io.Reader { return bytes.NewReader(b) }},
+		{"byte by byte", func(b []byte) io.Reader { return iotest.OneByteReader(bytes.NewReader(b)) }},
+	}
+	for _, rd := range readers {
+		t.Run(rd.name, func(t *testing.T) {
+			var got []part
+			var events []string
+			p := NewMP4ChunkParser(rd.newReader(data), make([]byte, 1024), func(cd ChunkData) error {
+				start := int(cd.Start)
+				require.Equal(t, data[start:start+len(cd.Data)], cd.Data)
+				got = append(got, part{cd.IsInitSegment, start, start + len(cd.Data)})
+				if cd.IsInitSegment {
+					events = append(events, "init")
+				} else {
+					events = append(events, "chunk")
+				}
+				return nil
+			})
+			p.SetBoxCallback(func(boxType string, box []byte) error {
+				require.Len(t, box, int(binary.BigEndian.Uint32(box)), "complete %s box", boxType)
+				require.Equal(t, boxType, string(box[4:8]))
+				events = append(events, boxType)
+				return nil
+			})
+			require.NoError(t, p.Parse())
+			require.Equal(t, want, got)
+			require.Equal(t, wantEvents, events)
+		})
 	}
 }
 
