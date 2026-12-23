@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `cmaf-ingest-receiver`: segments sent with the CMAF header in one request are stored one by one, split at `styp`,
   instead of as one, or failing with 500; media after the header without a segment `styp` gives 400 (#435).
+- `cmaf-ingest-receiver`: no crash when tracks are sent in parallel, a track has no segments yet, or an outage is longer
+  than the time-shift buffer; resent init segments are not added to the MPD again (#445).
+- `cmaf-ingest-receiver`: time shifts work for all chunks and for times since 1970, and sources that count fragments in
+  `mfhd`, such as FFmpeg, get an MPD (#445).
 - `sgai_` periodic breaks stay in the MPD until they leave the timeshift buffer, as with `svta_` and `scte35_`, instead
   of leaving it when they end.
 - Test-asset MPDs: `testpic_2s/Manifest_thumbs.mpd`, `testpic_2s/cea608.mpd` and `testpic_6s/Manifest.mpd` signal
