@@ -11,7 +11,11 @@ type segDataBuffer struct {
 	items    []recSegData
 }
 
+// nrItems returns the number of items. It is 0 for a nil buffer, as of a track without segments.
 func (c *segDataBuffer) nrItems() uint32 {
+	if c == nil {
+		return 0
+	}
 	return c._nrItems
 }
 
@@ -84,6 +88,7 @@ func (c *segDataBuffer) resize(newSize uint32) {
 		copy(c.items, c.items[shift:])
 		c._nrItems = newSize
 		c.items = c.items[:newSize]
+		c.size = newSize
 		return
 	}
 	newItems := make([]recSegData, newSize)

@@ -20,6 +20,9 @@ import (
 )
 
 type channel struct {
+	// mu protects the fields that are set by both upload requests and the channel goroutine:
+	// trDatas, trIDs, mpd, startTime, the master fields, and maxNrBufSegs.
+	// It may be taken with segTimesGen.mu held, but not the other way around.
 	mu                    sync.RWMutex
 	name                  string
 	dir                   string
@@ -36,6 +39,7 @@ type channel struct {
 	masterSegDuration     uint32
 	masterSeqNrShift      int64 // Segment number != (time + masterTimeShift)/ duration
 	masterTimeShift       int64 // duration - (time % duration) if time%duration != 0
+	nrFromTime            bool  // Incoming sequence numbers do not count segments, so they are not used
 	timeShiftBufferDepthS uint32
 	maxNrBufSegs          uint32
 	receiveNrRaws         uint32 // Nr raw segments to receive
@@ -57,22 +61,21 @@ type trData struct {
 }
 
 type recSegData struct {
-	name            string
-	dts             uint64
-	seqNr           uint32
-	seqNrIn         uint32
-	chunkNr         uint32
-	dur             uint32
-	totDur          uint32
-	totSize         uint32
-	nrSamples       uint16
-	isMissing       bool
-	isLmsg          bool
-	isSlate         bool
-	isComplete      bool
-	shouldBeShifted bool          // Set by receiver
-	isShifted       bool          // Is modified by the receiver
-	processed       chan struct{} // If set, closed when the channel goroutine has handled the data
+	name       string
+	dts        uint64
+	seqNr      uint32
+	seqNrIn    uint32
+	chunkNr    uint32
+	dur        uint32
+	totDur     uint32
+	totSize    uint32
+	nrSamples  uint16
+	isMissing  bool
+	isLmsg     bool
+	isSlate    bool
+	isComplete bool
+	isShifted  bool          // Number is calculated from the time, which may be shifted
+	processed  chan struct{} // If set, closed when the channel goroutine has handled the data
 }
 
 func newChannel(ctx context.Context, chCfg ChannelConfig, chDir string) *channel {
@@ -128,7 +131,8 @@ func (ch *channel) Wait() {
 // addInitDataAndUpdateTimescale adds track data from the init segment of a stream to a channel and its MPD.
 // The init segments timescale may also be changed, so both timeScaleIn and timeScaleOut are set.
 // Finally, a changed init segment must be written to disk.
-// If needed, a new adaptation set is created.
+// If needed, a new adaptation set is created. If the track is already in the channel, since the
+// source sends its init segment again, its data and Representation are replaced.
 // If the MPD does not have availabilityTimeOffset set, it is
 // set from the value of mvhd.CreationTime if later or equal to 1970-01-01
 // and the start of a year.
@@ -142,6 +146,8 @@ func (ch *channel) addInitDataAndUpdateTimescale(stream stream, init *mp4.InitSe
 		init:        init,
 	}
 	log := slog.Default().With("chName", stream.chName, "trName", stream.trName)
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
 	moov := init.Moov
 	if len(moov.Traks) != 1 {
 		return fmt.Errorf("expected one track, got %d", len(moov.Traks))
@@ -189,7 +195,7 @@ func (ch *channel) addInitDataAndUpdateTimescale(stream stream, init *mp4.InitSe
 	stsd := trak.Mdia.Minf.Stbl.Stsd
 	sampleEntry := stsd.Children[0].Type()
 
-	ch.addTrData(r)
+	ch.addTrDataUnsafe(r)
 	switch sampleEntry {
 	case "avc1", "hvc1", "mp4a", "ac-3", "ec-3", "stpp", "wvtt":
 		// OK
@@ -201,8 +207,11 @@ func (ch *channel) addInitDataAndUpdateTimescale(stream stream, init *mp4.InitSe
 	}
 
 	p := ch.mpd.Periods[0]
-	var currAsSet *m.AdaptationSetType
+	currAsSet, repIdx := findRepresentation(p, stream.trName)
 	for _, asSet := range p.AdaptationSets {
+		if currAsSet != nil {
+			break
+		}
 		asRole := ""
 		if len(asSet.Roles) > 0 {
 			asRole = asSet.Roles[0].Value
@@ -211,7 +220,6 @@ func (ch *channel) addInitDataAndUpdateTimescale(stream stream, init *mp4.InitSe
 		if string(asSet.ContentType) == stream.mediaType && strings.HasPrefix(firstRep.Codecs, sampleEntry) &&
 			lang == asSet.Lang && role == asRole {
 			currAsSet = asSet
-			break
 		}
 	}
 
@@ -236,7 +244,7 @@ func (ch *channel) addInitDataAndUpdateTimescale(stream stream, init *mp4.InitSe
 			for _, c2 := range box.Children {
 				switch box2 := c2.(type) {
 				case *mp4.KindBox:
-					if box2.SchemeURI == "urn:mpeg:dash:role:2011" {
+					if box2.SchemeURI == "urn:mpeg:dash:role:2011" && !hasRole(currAsSet, box2.Value) {
 						currAsSet.Roles = append(currAsSet.Roles, m.NewRole(box2.Value))
 					}
 				}
@@ -245,7 +253,15 @@ func (ch *channel) addInitDataAndUpdateTimescale(stream stream, init *mp4.InitSe
 	}
 	rep := m.NewRepresentation()
 	rep.Id = stream.trName
-	currAsSet.AppendRepresentation(rep)
+	if repIdx < 0 {
+		currAsSet.AppendRepresentation(rep)
+	} else {
+		// Keep what has been derived from the segments
+		old := currAsSet.Representations[repIdx]
+		rep.Bandwidth = old.Bandwidth
+		rep.FrameRate = old.FrameRate
+		currAsSet.Representations[repIdx] = rep
+	}
 	ext := extFromMediaType[stream.mediaType]
 	if currAsSet.SegmentTemplate == nil {
 		currAsSet.SegmentTemplate = m.NewSegmentTemplate()
@@ -368,7 +384,11 @@ func (ch *channel) receivedSegData(rsd recSegData) {
 			for i := uint32(0); i < sdb.nrItems(); i++ {
 				if name == masterTrName && ch.masterSegDuration == 0 {
 					// Evaluate the first two durations to see if they are consecutive with same duration. If not, drop the oldest one.
-					if sdb.items[1].seqNr != sdb.items[0].seqNr+1 || sdb.items[1].dur != sdb.items[0].dur {
+					// The sequence numbers may count fragments and not segments, so segments that
+					// follow each other in time are also consecutive.
+					nrsConsecutive := sdb.items[1].seqNr == sdb.items[0].seqNr+1
+					timesConsecutive := sdb.items[1].dts == sdb.items[0].dts+uint64(sdb.items[0].dur)
+					if (!nrsConsecutive && !timesConsecutive) || sdb.items[1].dur != sdb.items[0].dur {
 						ch.segTimesGen.dropSeqNr(sdb.items[0].seqNr)
 						return
 					}
@@ -388,9 +408,10 @@ func (ch *channel) receivedSegData(rsd recSegData) {
 						ch.masterTimeShift = int64(ch.masterSegDuration) - overShoot
 						ch.masterSeqNrShift++
 					}
-					if ch.masterSeqNrShift != 0 || ch.masterTimeShift != 0 {
+					ch.nrFromTime = !nrsConsecutive
+					if ch.isShifted() {
 						log.Info("Initial segment time", "seqNr0", seqNr0, "segTime0", segTime0,
-							"seqNrShift", ch.masterSeqNrShift, "timeShift", ch.masterTimeShift)
+							"seqNrShift", ch.masterSeqNrShift, "timeShift", ch.masterTimeShift, "nrFromTime", ch.nrFromTime)
 					}
 					ch.mu.Unlock()
 					ch.deriveAndSetBitrates()
@@ -417,11 +438,39 @@ func (ch *channel) receivedSegData(rsd recSegData) {
 	}
 }
 
-// addTrData adds track data and a segment.
+// getTrData returns the data of a track, or nil if its init segment has not been received.
+func (ch *channel) getTrData(name string) *trData {
+	ch.mu.RLock()
+	defer ch.mu.RUnlock()
+	return ch.trDatas[name]
+}
+
+// findRepresentation returns the Adaptation Set with the Representation id and the index of
+// the Representation in it, or nil and -1 if there is none.
+func findRepresentation(p *m.Period, id string) (*m.AdaptationSetType, int) {
+	for _, as := range p.AdaptationSets {
+		i := slices.IndexFunc(as.Representations, func(r *m.RepresentationType) bool { return r.Id == id })
+		if i >= 0 {
+			return as, i
+		}
+	}
+	return nil, -1
+}
+
+// hasRole returns true if the Adaptation Set has a Role with value.
+func hasRole(as *m.AdaptationSetType, value string) bool {
+	return slices.ContainsFunc(as.Roles, func(r *m.DescriptorType) bool { return r.Value == value })
+}
+
+// addTrDataUnsafe adds the data of a track, or replaces it if the track is already there.
+// It must be called with the lock held.
 // If no previous video representation, this becomes the master track.
 // TODO. Handle audio-only case (no video representation).
-func (ch *channel) addTrData(rd *trData) {
-	ch.mu.Lock()
+func (ch *channel) addTrDataUnsafe(rd *trData) {
+	if _, ok := ch.trDatas[rd.name]; ok {
+		ch.trDatas[rd.name] = rd
+		return
+	}
 	firstVideoTrack := true
 	for _, rep := range ch.trDatas {
 		if rep.contentType == "video" {
@@ -435,7 +484,6 @@ func (ch *channel) addTrData(rd *trData) {
 	ch.trDatas[rd.name] = rd
 	ch.trIDs = append(ch.trIDs, rd.name)
 	sort.Strings(ch.trIDs)
-	ch.mu.Unlock()
 }
 
 func extractVideoData(stsd *mp4.StsdBox, rep *m.RepresentationType) error {
@@ -507,6 +555,8 @@ func extractTextData(stsd *mp4.StsdBox, rep *m.RepresentationType) error {
 }
 
 func (ch *channel) updateAndWriteMPD(log *slog.Logger) error {
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
 	for _, asSet := range ch.mpd.Periods[0].AdaptationSets {
 		stl := asSet.SegmentTemplate
 		dur := uint64(ch.masterSegDuration) * uint64((*stl.Timescale)) / uint64(ch.masterTimescale)
@@ -525,8 +575,8 @@ func (ch *channel) updateAndWriteMPD(log *slog.Logger) error {
 // deriveAndSetBitrates estimates bitrates for variants without bitrate information.
 // Only count unshifted or shifted segments, not both.
 func (ch *channel) deriveAndSetBitrates() {
-	ch.mu.RLock()
-	defer ch.mu.RUnlock()
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
 	for name, trd := range ch.trDatas {
 		if trd.init.Moov.Trak.Mdia.Minf.Stbl.Stsd.GetBtrt() == nil {
 			// Estimate bitrate from the segments available
@@ -547,6 +597,9 @@ func (ch *channel) deriveAndSetBitrates() {
 				totDur += uint64(sdb.items[i].dur)
 				totSize += uint64(sdb.items[i].totSize)
 			}
+			if totDur == 0 {
+				continue // No segments yet
+			}
 			bitrate := uint32(totSize * 8 * uint64(timeScale) / totDur)
 		repLoop:
 			for _, asSet := range ch.mpd.Periods[0].AdaptationSets {
@@ -562,8 +615,8 @@ func (ch *channel) deriveAndSetBitrates() {
 }
 
 func (ch *channel) deriveAndSetFrameRates(log *slog.Logger) {
-	ch.mu.RLock()
-	defer ch.mu.RUnlock()
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
 	for name, trd := range ch.trDatas {
 		sdb := ch.segTimesGen.segDataBuffers[name]
 		if trd.contentType != "video" {
@@ -597,8 +650,9 @@ func (ch *channel) deriveAndSetFrameRates(log *slog.Logger) {
 	}
 }
 
+// isShifted tells if segments are numbered by their time, which is shifted by masterTimeShift.
 func (ch *channel) isShifted() bool {
-	return ch.masterSeqNrShift != 0 || ch.masterTimeShift != 0
+	return ch.masterSeqNrShift != 0 || ch.masterTimeShift != 0 || ch.nrFromTime
 }
 
 // addLabels maps the labl boxes of a track to Label elements of its Representation.

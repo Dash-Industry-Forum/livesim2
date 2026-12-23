@@ -1,0 +1,327 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"testing/synctest"
+
+	"github.com/Eyevinn/dash-mpd/mpd"
+	"github.com/Eyevinn/mp4ff/mp4"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The tests in this file cover ingest sources that send tracks in parallel, resend init
+// segments, number their fragments, have media times that are not multiples of the segment
+// duration, or have outages.
+
+const (
+	testCh       = "ch"
+	testVideoDur = 172800 // duration of the video segments made by videoSegment, 1.92s
+	testEpochNr  = 896605656
+)
+
+// testIngest is a receiver with the channel testCh in a synctest bubble.
+type testIngest struct {
+	t        *testing.T
+	receiver *Receiver
+	client   *http.Client
+	url      string
+	chDir    string
+}
+
+// runIngest runs f in a synctest bubble with a receiver that stores in dir.
+func runIngest(t *testing.T, dir string, startNr int, f func(ti *testIngest)) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		opts := Options{prefix: "/upload", timeShiftBufferDepthS: 30, storage: dir}
+		ctx, cancel := context.WithCancel(context.Background())
+		cfg := &Config{Channels: []ChannelConfig{{Name: testCh, StartNr: startNr}}}
+		receiver, err := NewReceiver(ctx, &opts, cfg)
+		require.NoError(t, err)
+		defer func() {
+			cancel()
+			receiver.WaitAll()
+		}()
+		server := httptest.NewTestServer(t, setupRouter(receiver, opts.storage, ""))
+		f(&testIngest{t: t, receiver: receiver, client: server.Client(),
+			url: server.URL + "/upload/" + testCh, chDir: filepath.Join(dir, testCh)})
+	})
+}
+
+// post sends body to a track and returns the status code. It may be called from any goroutine.
+func (ti *testIngest) post(track string, body []byte) int {
+	resp, err := ti.client.Post(fmt.Sprintf("%s/Streams(%s)", ti.url, track), "video/mp4", bytes.NewReader(body))
+	if !assert.NoError(ti.t, err) {
+		return 0
+	}
+	assert.NoError(ti.t, resp.Body.Close())
+	return resp.StatusCode
+}
+
+// send sends body to a track and waits until the channel has handled it.
+func (ti *testIngest) send(track string, body []byte) {
+	ti.t.Helper()
+	require.Equal(ti.t, http.StatusOK, ti.post(track, body))
+	synctest.Wait()
+}
+
+func (ti *testIngest) timelineMPD() *mpd.MPD {
+	ti.t.Helper()
+	return readMPD(ti.t, filepath.Join(ti.chDir, timelineNrMPD))
+}
+
+// chunkTimes returns the tfdt times of the fragments of a stored segment.
+func (ti *testIngest) chunkTimes(track string, nr int) []int {
+	ti.t.Helper()
+	f, err := mp4.ReadMP4File(filepath.Join(ti.chDir, track, fmt.Sprintf("%d.cmfv", nr)))
+	require.NoError(ti.t, err)
+	var times []int
+	for _, seg := range f.Segments {
+		for _, frag := range seg.Fragments {
+			assert.Equal(ti.t, nr, int(frag.Moof.Mfhd.SequenceNumber), "mfhd number")
+			times = append(times, int(frag.Moof.Traf.Tfdt.BaseMediaDecodeTime()))
+		}
+	}
+	return times
+}
+
+// videoSegment returns a video segment of duration testVideoDur with two chunks, which starts
+// at time and has the mfhd numbers mfhdNrs.
+func videoSegment(t *testing.T, time uint64, mfhdNrs [2]uint32) []byte {
+	t.Helper()
+	const srcCh = "awsMediaLiveScte35"
+	data, err := os.ReadFile(filepath.Join("testdata", srcCh, "video", "896605656.cmfv"))
+	require.NoError(t, err)
+	chunks := splitInTwoChunks(t, "testdata", srcCh, trTestData{trName: "video", ext: ".cmfv"}, data)
+	f, err := mp4.DecodeFile(bytes.NewReader(bytes.Join(chunks[:], nil)))
+	require.NoError(t, err)
+	var out bytes.Buffer
+	require.NoError(t, f.Segments[0].Styp.Encode(&out))
+	i := 0
+	for _, seg := range f.Segments {
+		for _, frag := range seg.Fragments {
+			frag.Moof.Mfhd.SequenceNumber = mfhdNrs[i]
+			frag.Moof.Traf.Tfdt.SetBaseMediaDecodeTime(time + uint64(i)*testVideoDur/2)
+			require.NoError(t, frag.Encode(&out))
+			i++
+		}
+	}
+	require.Equal(t, 2, i)
+	return out.Bytes()
+}
+
+// segmentNrs returns the first and last segment number of an Adaptation Set, and its start time.
+func segmentNrs(as *mpd.AdaptationSetType) (first, last, startTime int) {
+	st := as.SegmentTemplate
+	first = int(*st.StartNumber)
+	last = first - 1
+	for _, s := range st.SegmentTimeline.S {
+		last += int(s.R) + 1
+	}
+	return first, last, int(*st.SegmentTimeline.S[0].T)
+}
+
+// TestParallelTracks checks that the tracks of a new channel can be sent in parallel.
+func TestParallelTracks(t *testing.T) {
+	const nrTracks = 16
+	init, _ := videoTestData(t)
+	bodies := [][]byte{init}
+	for nr := range uint32(5) {
+		bodies = append(bodies, videoSegment(t, uint64(nr)*testVideoDur, [2]uint32{nr, nr}))
+	}
+	for range 5 {
+		runIngest(t, t.TempDir(), 0, func(ti *testIngest) {
+			for _, body := range bodies {
+				var wg sync.WaitGroup
+				for i := range nrTracks {
+					wg.Go(func() {
+						assert.Equal(ti.t, http.StatusOK, ti.post(fmt.Sprintf("video%d.cmfv", i), body))
+					})
+				}
+				wg.Wait()
+			}
+			synctest.Wait()
+			ass := ti.timelineMPD().Periods[0].AdaptationSets
+			require.Len(ti.t, ass, 1)
+			assert.Len(ti.t, ass[0].Representations, nrTracks)
+			_, last, _ := segmentNrs(ass[0])
+			assert.Equal(ti.t, 4, last, "last segment")
+		})
+	}
+}
+
+// TestStartWithTrackWithoutSegments checks that a channel starts although one of its tracks
+// has sent only its init segment.
+func TestStartWithTrackWithoutSegments(t *testing.T) {
+	init, _ := videoTestData(t)
+	runIngest(t, t.TempDir(), 0, func(ti *testIngest) {
+		ti.send("video.cmfv", init)
+		ti.send("late.cmfv", init)
+		for nr := range uint32(2) {
+			ti.send("video.cmfv", videoSegment(ti.t, uint64(nr)*testVideoDur, [2]uint32{nr, nr}))
+		}
+		reps := readMPD(ti.t, filepath.Join(ti.chDir, "manifest.mpd")).Periods[0].AdaptationSets[0].Representations
+		require.Len(ti.t, reps, 2)
+		assert.Equal(ti.t, "25/1", string(reps[0].FrameRate), "frame rate of segments with two chunks")
+	})
+}
+
+// TestTimeShift checks that all chunks are shifted when the segment times are not multiples of
+// the segment duration, also for times since 1970.
+func TestTimeShift(t *testing.T) {
+	const offset = 9000
+	init, _ := videoTestData(t)
+	for _, firstNr := range []int{0, testEpochNr} {
+		t.Run(fmt.Sprintf("firstNr=%d", firstNr), func(t *testing.T) {
+			runIngest(t, t.TempDir(), 0, func(ti *testIngest) {
+				ti.send("video.cmfv", init)
+				for i := range 5 {
+					nr := uint32(firstNr + i)
+					ti.send("video.cmfv", videoSegment(ti.t, uint64(nr)*testVideoDur+offset, [2]uint32{nr, nr}))
+				}
+				// The channel starts at the second segment, and the times are shifted forward
+				// to the next multiple.
+				for nr := firstNr + 3; nr <= firstNr+5; nr++ {
+					start := nr * testVideoDur
+					assert.Equal(ti.t, []int{start, start + testVideoDur/2}, ti.chunkTimes("video", nr), "segment %d", nr)
+				}
+				first, last, startTime := segmentNrs(ti.timelineMPD().Periods[0].AdaptationSets[0])
+				assert.Equal(ti.t, []int{firstNr + 3, firstNr + 5, (firstNr + 3) * testVideoDur}, []int{first, last, startTime})
+			})
+		})
+	}
+}
+
+// TestFragmentNumbers checks a source that has times from 0 and counts fragments in mfhd, as
+// FFmpeg does. The first mfhd number is 1. Segments are then numbered by their time.
+func TestFragmentNumbers(t *testing.T) {
+	init, _ := videoTestData(t)
+	for _, startNr := range []int{0, 1} {
+		t.Run(fmt.Sprintf("startNr=%d", startNr), func(t *testing.T) {
+			runIngest(t, t.TempDir(), startNr, func(ti *testIngest) {
+				ti.send("video.cmfv", init)
+				const nrSegs = 30
+				for i := range uint32(nrSegs) {
+					ti.send("video.cmfv", videoSegment(ti.t, uint64(i)*testVideoDur, [2]uint32{2*i + 1, 2*i + 2}))
+				}
+				first, last, startTime := segmentNrs(ti.timelineMPD().Periods[0].AdaptationSets[0])
+				assert.Equal(ti.t, nrSegs-1, last)
+				assert.Equal(ti.t, first*testVideoDur, startTime)
+				assert.Greater(ti.t, last-first, 10)
+				for nr := first; nr <= last; nr++ {
+					assert.Equal(ti.t, nr*testVideoDur, ti.chunkTimes("video", nr)[0])
+				}
+				assert.False(ti.t, testFileExists(filepath.Join(ti.chDir, "video", "5.cmfv")), "old segments are deleted")
+			})
+		})
+	}
+}
+
+// TestResentInit checks that init segments that are sent again, before or after the start of
+// the channel or after a restart of the receiver, do not change the MPD.
+func TestResentInit(t *testing.T) {
+	const srcCh = "awsMediaLiveScte35"
+	read := func(track, name string) []byte {
+		data, err := os.ReadFile(filepath.Join("testdata", srcCh, track, name))
+		require.NoError(t, err)
+		return data
+	}
+	// ingest sends the init segments initsBefore times before the media segments and
+	// initsAfter times before the last of them. It returns the timeline MPD.
+	ingest := func(t *testing.T, dir string, initsBefore, initsAfter int) string {
+		var out string
+		runIngest(t, dir, 1, func(ti *testIngest) {
+			sendInits := func(n int) {
+				for range n {
+					ti.send("audio.cmfa", read("audio", "init.cmfa"))
+					ti.send("video.cmfv", read("video", "init.cmfv"))
+				}
+			}
+			sendInits(initsBefore)
+			for nr := 896605655; nr <= 896605658; nr++ {
+				if nr == 896605658 {
+					sendInits(initsAfter)
+				}
+				ti.send("video.cmfv", read("video", fmt.Sprintf("%d.cmfv", nr)))
+				ti.send("audio.cmfa", read("audio", fmt.Sprintf("%d.cmfa", nr)))
+			}
+			data, err := os.ReadFile(filepath.Join(ti.chDir, timelineNrMPD))
+			require.NoError(ti.t, err)
+			out = string(data)
+			ch, ok := ti.receiver.channelMgr.GetChannel(testCh)
+			require.True(ti.t, ok)
+			assert.Equal(ti.t, []string{"audio", "video"}, ch.trIDs)
+		})
+		return out
+	}
+	want := ingest(t, t.TempDir(), 1, 0)
+	assert.Equal(t, want, ingest(t, t.TempDir(), 2, 0), "resent before the start")
+	assert.Equal(t, want, ingest(t, t.TempDir(), 1, 2), "resent after the start")
+	dir := t.TempDir()
+	ingest(t, dir, 1, 0)
+	assert.Equal(t, want, ingest(t, dir, 1, 0), "sent to a restarted receiver, which has loaded the stored ones")
+}
+
+// TestLongOutage checks that the channel continues after an outage that is longer than the
+// time-shift buffer, both when the buffer is full and when it is not.
+func TestLongOutage(t *testing.T) {
+	init, _ := videoTestData(t)
+	for _, lastBefore := range []uint32{5, 14, 15, 16, 17, 24} {
+		t.Run(fmt.Sprintf("lastBefore=%d", lastBefore), func(t *testing.T) {
+			runIngest(t, t.TempDir(), 0, func(ti *testIngest) {
+				ti.send("video.cmfv", init)
+				send := func(from, to uint32) {
+					for nr := from; nr <= to; nr++ {
+						ti.send("video.cmfv", videoSegment(ti.t, uint64(nr)*testVideoDur, [2]uint32{nr, nr}))
+					}
+				}
+				send(0, lastBefore)
+				send(100, 101)
+				first, last, _ := segmentNrs(ti.timelineMPD().Periods[0].AdaptationSets[0])
+				assert.Equal(ti.t, []int{100, 101}, []int{first, last})
+			})
+		})
+	}
+}
+
+// TestSegDataBufferShrink checks that a buffer can be filled after it has been made smaller
+// than its content, as when the time-shift buffer is shorter than the initial window.
+func TestSegDataBufferShrink(t *testing.T) {
+	b := newSegDataBuffer(8)
+	for nr := uint32(1); nr <= 5; nr++ {
+		require.NoError(t, b.add(recSegData{seqNr: nr}))
+	}
+	b.resize(3)
+	for nr := uint32(6); nr <= 9; nr++ {
+		require.NoError(t, b.add(recSegData{seqNr: nr}))
+	}
+	require.Equal(t, uint32(3), b.nrItems())
+	assert.Equal(t, uint32(7), b.items[0].seqNr)
+}
+
+func TestRescale(t *testing.T) {
+	const epochTime = testEpochNr * testVideoDur
+	cases := []struct {
+		t        int64
+		from, to uint32
+		want     int64
+	}{
+		{t: epochTime, from: 90000, to: 90000, want: epochTime},
+		{t: epochTime, from: 90000, to: 48000, want: epochTime / 15 * 8},
+		{t: epochTime / 15 * 8, from: 48000, to: 90000, want: epochTime},
+		{t: 1_800_000_000 * 10_000_000, from: 10_000_000, to: 1000, want: 1_800_000_000 * 1000},
+		{t: 100, from: 90000, to: 1000, want: 1},
+	}
+	for _, c := range cases {
+		assert.Equal(t, c.want, rescale(c.t, c.from, c.to), "%d from %d to %d", c.t, c.from, c.to)
+	}
+	assert.Equal(t, uint32(testEpochNr), segNrFromTime(epochTime/15*8+500, 48000, testVideoDur, 90000))
+}

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/Dash-Industry-Forum/livesim2/pkg/chunkparser"
 	"github.com/Eyevinn/mp4ff/bits"
@@ -24,6 +25,7 @@ type Receiver struct {
 	ctx        context.Context
 	prefix     string
 	storage    string
+	streamsMu  sync.Mutex        // protects streams
 	streams    map[string]stream // mapped by stream.id()
 	channelMgr *ChannelMgr
 }
@@ -43,6 +45,27 @@ func NewReceiver(ctx context.Context, opts *Options, cfg *Config) (*Receiver, er
 // Should be called after context cancellation to ensure clean shutdown.
 func (r *Receiver) WaitAll() {
 	r.channelMgr.WaitAll()
+}
+
+// addStreamIfNew registers a stream at its first request, creates its directory, and loads the
+// init segment stored by an earlier run, if any. Parallel requests wait until that is done.
+func (r *Receiver) addStreamIfNew(log *slog.Logger, ch *channel, stream stream) error {
+	r.streamsMu.Lock()
+	defer r.streamsMu.Unlock()
+	if _, ok := r.streams[stream.id()]; ok {
+		return nil
+	}
+	log.Info("New stream", "streamId", stream.id(), "mediaType", stream.mediaType)
+	err := os.MkdirAll(stream.trDir, 0755)
+	if err != nil {
+		return err
+	}
+	r.streams[stream.id()] = stream
+	err = findAndProcessOrigInitSegment(log, ch, stream)
+	if err != nil {
+		log.Error("Failed to find and process original init segment", "err", err)
+	}
+	return nil
 }
 
 // SegmentHandlerFunc is a handler for receiving segments, but will also accept MPDs (extension .mpd).
@@ -66,12 +89,7 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 		http.Error(w, "Failed to find valid stream", http.StatusBadRequest)
 		return
 	}
-	ch, ok := r.channelMgr.GetChannel(stream.chName)
-	if !ok {
-		r.channelMgr.AddChannel(r.ctx, stream.chName, stream.chDir)
-		slog.Debug("Created new  channel", "name", stream.chName, "dir", stream.chDir)
-		ch, _ = r.channelMgr.GetChannel(stream.chName)
-	}
+	ch := r.channelMgr.GetOrAddChannel(r.ctx, stream.chName, stream.chDir)
 	if ch.ignore {
 		slog.Debug("Dropping stream", "chName", stream.chName, "path", path)
 		discardUpload(w, req, http.StatusOK)
@@ -95,19 +113,11 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 		discardUpload(w, req, http.StatusOK)
 		return
 	}
-	if _, ok := r.streams[stream.id()]; !ok {
-		log.Info("New stream", "urlPath", path, "streamId", stream.id(), "mediaType", stream.mediaType)
-		r.streams[stream.id()] = stream
-		err := os.MkdirAll(stream.trDir, 0755)
-		if err != nil {
-			log.Error("Failed to create directory", "err", err)
-			http.Error(w, "Failed to create directory", http.StatusInternalServerError)
-			return
-		}
-		err = findAndProcessOrigInitSegment(log, ch, stream)
-		if err != nil {
-			log.Error("Failed to find and process original init segment", "err", err)
-		}
+	err = r.addStreamIfNew(log, ch, stream)
+	if err != nil {
+		log.Error("Failed to create directory", "err", err)
+		http.Error(w, "Failed to create directory", http.StatusInternalServerError)
+		return
 	}
 	defer func() {
 		log.Debug("Closing body", "url", path)
@@ -138,7 +148,7 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 	// track are read at the start of each media segment, since the first segments of the
 	// master track set them.
 	var masterTimescale, masterSegDur uint32
-	var masterTimeShift, masterSeqNrShift int64
+	var trackTimeShift int64 // masterTimeShift in the incoming timescale of the track
 	rsd := &recSegData{name: trName}
 
 	// finishSegment closes the file of the media segment being received, which is then
@@ -153,7 +163,7 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 			rsd.isComplete = true
 			rsd.dur = rsd.totDur
 			if masterSegDur != 0 && !rsd.isLmsg {
-				warnIfShortSegment(log, ch.trDatas[trName], rsd, masterSegDur, masterTimescale)
+				warnIfShortSegment(log, ch.getTrData(trName), rsd, masterSegDur, masterTimescale)
 			}
 			ch.addCompleteSegData(*rsd)
 		}
@@ -236,8 +246,8 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 			seg := chunk.Segments[0]
 			log.Debug("Media chunk received", "chunkNr", rsd.chunkNr, "chName", stream.chName, "trName", trName)
 			moof := seg.Fragments[0].Moof
-			trd, ok := ch.trDatas[trName]
-			if !ok {
+			trd := ch.getTrData(trName)
+			if trd == nil {
 				return fmt.Errorf("failed to find track data trName: %s", trName)
 			}
 			trex := trd.init.Moov.Mvex.Trex
@@ -247,50 +257,29 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 				*defaultDur = tfhd.DefaultSampleDuration
 			}
 			if trd.timeScaleOut != trd.timeScaleIn {
-				*defaultDur = *defaultDur * trd.timeScaleOut / trd.timeScaleIn
+				*defaultDur = uint32(rescale(int64(*defaultDur), trd.timeScaleIn, trd.timeScaleOut))
 			}
 
 			if rsd.chunkNr == 0 {
 				ch.mu.RLock()
 				masterTimescale = ch.masterTimescale
 				masterSegDur = ch.masterSegDuration
-				masterTimeShift = ch.masterTimeShift
-				masterSeqNrShift = ch.masterSeqNrShift
+				masterTimeShift := ch.masterTimeShift
+				rsd.isShifted = ch.isShifted()
 				ch.mu.RUnlock()
-				rsd.shouldBeShifted = masterTimeShift != 0 || masterSeqNrShift != 0
-				// Create new file path based on sequence number and startNr of channel
-				// The outgoing sequence number should be
-				// (baseMediaTime - startTime) / segmentDuration - startNr
-				// when tuned in. At start, it should be
-				// incomingSeqNr - startNr.
+				trackTimeShift = 0
+				if masterTimeShift != 0 {
+					trackTimeShift = rescale(masterTimeShift, masterTimescale, trd.timeScaleIn)
+				}
+				// The file is named by the outgoing sequence number. That is the incoming
+				// sequence number less startNr, or, once the channel has found that this does
+				// not fit the media times, the shifted time divided by the segment duration.
 				rsd.seqNrIn = moof.Mfhd.SequenceNumber
 				rsd.seqNr = rsd.seqNrIn - uint32(ch.startNr)
-				inTime := moof.Traf.Tfdt.BaseMediaDecodeTime()
-				t := int64(inTime)
-				if rsd.shouldBeShifted {
-					if masterTimeShift != 0 {
-						if masterTimescale != trd.timeScaleIn {
-							t = t * int64(masterTimescale) / int64(trd.timeScaleIn)
-						}
-						t += masterTimeShift
-						rsd.isShifted = true
-						t = t * int64(trd.timeScaleIn) / int64(masterTimescale)
-					}
-					segDur := int64(masterSegDur) * int64(trd.timeScaleIn) / int64(masterTimescale)
-					rsd.seqNr = uint32((t+segDur/2)/segDur) - uint32(ch.startNr)
-					if rsd.seqNr != rsd.seqNrIn {
-						log.Debug("SeqNr change", "seqNrIn", rsd.seqNrIn, "seqNr", rsd.seqNr)
-						rsd.isShifted = true
-					}
-				}
-				if trd.timeScaleOut != trd.timeScaleIn {
-					t = t * int64(trd.timeScaleOut) / int64(trd.timeScaleIn)
-				}
-
-				rsd.dts = uint64(t)
-				if rsd.dts != inTime {
-					log.Debug("Time change", "inTime", inTime, "outTime", rsd.dts, "seqNr", rsd.seqNr)
-					moof.Traf.Tfdt.SetBaseMediaDecodeTime(rsd.dts)
+				if rsd.isShifted {
+					t := int64(moof.Traf.Tfdt.BaseMediaDecodeTime()) + trackTimeShift
+					rsd.seqNr = segNrFromTime(t, trd.timeScaleIn, masterSegDur, masterTimescale)
+					log.Debug("SeqNr from time", "seqNrIn", rsd.seqNrIn, "seqNr", rsd.seqNr)
 				}
 				filePath, err = joinAbsPathSecurely(stream.trDir, fmt.Sprintf("%d%s", rsd.seqNr, stream.ext))
 				if err != nil {
@@ -330,18 +319,28 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 					}
 				}
 			}
-			//TODO. Add test cases for multiple-chunks rewrite
+			// Every chunk has a time of its own, so all of them are shifted and rescaled.
+			inTime := moof.Traf.Tfdt.BaseMediaDecodeTime()
+			outTime := uint64(rescale(int64(inTime)+trackTimeShift, trd.timeScaleIn, trd.timeScaleOut))
+			if outTime != inTime {
+				log.Debug("Time change", "inTime", inTime, "outTime", outTime, "seqNr", rsd.seqNr)
+				moof.Traf.Tfdt.SetBaseMediaDecodeTime(outTime)
+			}
+			if rsd.chunkNr == 0 {
+				rsd.dts = outTime
+			}
 			if moof.Mfhd.SequenceNumber != rsd.seqNr {
 				log.Debug("Sequence number changed", "oldSeqNr", rsd.seqNr, "newSeqNr", moof.Mfhd.SequenceNumber)
 				moof.Mfhd.SequenceNumber = rsd.seqNr
 			}
 			if trd.timeScaleOut != trd.timeScaleIn && moof.Traf.Trun.HasSampleDuration() {
 				for i := range moof.Traf.Trun.Samples {
-					moof.Traf.Trun.Samples[i].Dur = moof.Traf.Trun.Samples[i].Dur * trd.timeScaleOut / trd.timeScaleIn
+					s := &moof.Traf.Trun.Samples[i]
+					s.Dur = uint32(rescale(int64(s.Dur), trd.timeScaleIn, trd.timeScaleOut))
 				}
 			}
 			dur := uint32(moof.Traf.Trun.Duration(*defaultDur))
-			rsd.nrSamples = uint16(moof.Traf.Trun.SampleCount())
+			rsd.nrSamples += uint16(moof.Traf.Trun.SampleCount())
 			ch.addChunkData(*rsd)
 			log.Debug("Media chunk processed", "chunkNr", rsd.chunkNr, "dur", dur)
 			rsd.chunkNr++
@@ -431,16 +430,19 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 	// Receive raw segments
 	nrRead := 0
 	nrWritten := 0
+	ch.mu.Lock()
 	trD, ok := ch.trDatas[stream.trName]
 	if !ok {
 		log.Debug("New raw track data")
 		trD = &trData{name: stream.trName}
 		ch.trDatas[stream.trName] = trD
 	}
+	nrSegsReceived := trD.nrSegsReceived
+	ch.mu.Unlock()
 
-	if trD.nrSegsReceived >= ch.receiveNrRaws && (contentLength == 0 || contentLength >= 4096) {
+	if nrSegsReceived >= ch.receiveNrRaws && (contentLength == 0 || contentLength >= 4096) {
 		log.Debug("Max number of raw segments received. Will not store.", "nrSegsReceived",
-			trD.nrSegsReceived, "receiveNrRaws", ch.receiveNrRaws)
+			nrSegsReceived, "receiveNrRaws", ch.receiveNrRaws)
 		err = req.Body.Close()
 		if err != nil {
 			log.Error("Failed to close request body", "err", err)
@@ -449,9 +451,9 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 		return
 	}
 
-	fileName := fmt.Sprintf("%s_%d%s", stream.trName, trD.nrSegsReceived, stream.ext)
+	fileName := fmt.Sprintf("%s_%d%s", stream.trName, nrSegsReceived, stream.ext)
 	if contentLength != 0 && contentLength < 4096 {
-		fileName = fmt.Sprintf("%s_init_%d%s", stream.trName, trD.nrSegsReceived, stream.ext)
+		fileName = fmt.Sprintf("%s_init_%d%s", stream.trName, nrSegsReceived, stream.ext)
 	}
 	filePath, err = joinAbsPathSecurely(stream.trDir, fileName)
 	if err != nil {
@@ -494,7 +496,25 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 			break
 		}
 	}
+	ch.mu.Lock()
 	trD.nrSegsReceived++
+	ch.mu.Unlock()
+}
+
+// rescale converts t between timescales, rounding towards zero. It does not calculate the
+// product t*to, which overflows for times since 1970 in timescales such as 90000.
+func rescale(t int64, from, to uint32) int64 {
+	if from == to {
+		return t
+	}
+	f, o := int64(from), int64(to)
+	return t/f*o + t%f*o/f
+}
+
+// segNrFromTime returns the number of the segment that starts closest to time t in timescale,
+// for segments of duration segDur in segTimescale of which number 0 starts at time 0.
+func segNrFromTime(t int64, timescale, segDur, segTimescale uint32) uint32 {
+	return uint32((rescale(t, timescale, segTimescale) + int64(segDur)/2) / int64(segDur))
 }
 
 // DiscardUpload reads and discards the upload and returns the status code.

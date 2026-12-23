@@ -26,8 +26,17 @@ func NewChannelMgr(cfg *Config, defaultTimeShiftBufferDepthS, defaultReceiveNrRa
 	}
 }
 
-func (cm *ChannelMgr) AddChannel(ctx context.Context, chName, chDir string) {
+// GetOrAddChannel returns the channel chName and creates it if it does not exist.
+// Parallel calls with the same name get the same channel.
+func (cm *ChannelMgr) GetOrAddChannel(ctx context.Context, chName, chDir string) *channel {
+	if ch, ok := cm.GetChannel(chName); ok {
+		return ch
+	}
 	cm.mu.Lock()
+	defer cm.mu.Unlock()
+	if ch, ok := cm.channels[chName]; ok {
+		return ch // Added by a parallel request
+	}
 
 	chCfg := ChannelConfig{
 		Name:                 chName,
@@ -50,8 +59,10 @@ func (cm *ChannelMgr) AddChannel(ctx context.Context, chName, chDir string) {
 	if chCfg.TimeShiftBufferDepthS == 0 {
 		chCfg.TimeShiftBufferDepthS = cm.defaultTimeShiftBufferDepthS
 	}
-	cm.channels[chName] = newChannel(ctx, chCfg, chDir)
-	cm.mu.Unlock()
+	ch := newChannel(ctx, chCfg, chDir)
+	cm.channels[chName] = ch
+	slog.Debug("Created new channel", "name", chName, "dir", chDir)
+	return ch
 }
 
 func (cm *ChannelMgr) GetChannel(chName string) (*channel, bool) {

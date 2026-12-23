@@ -35,8 +35,12 @@ In both cases, the names and paths of the generated files will be
 * storage/channel/track/init.cmf?
 * storage/channel/track/sequenceNr.cmf?
 
-where sequenceNr is extracted from the mfhd box in the segment.
-These numbers are assumed to increase by one for each segment.
+where sequenceNr is the number in the mfhd box of the segment, less startNr. If these numbers
+do not match the media times, or do not increase by one for each segment since the source
+counts fragments, sequenceNr is instead the media time divided by the segment duration. This is
+found from the first two video segments that follow each other and have the same duration, so
+segments received before that are stored with the number in the mfhd box. If the media times are
+not multiples of the segment duration, they are then also shifted to be so.
 
 A request may carry one segment, or the init segment and several media segments of a
 track, as when the whole track is sent in one long-running request. A styp box starts a
