@@ -109,6 +109,10 @@ func (cm *cmafIngesterMgr) NewCmafIngester(req CmafIngesterSetup) (nr uint64, er
 	if errHT != nil {
 		return 0, fmt.Errorf("failed to get config from request: %w", *errHT)
 	}
+	if cfg.C2PASeg {
+		// The ingester has no signer, so the segments would be sent without manifests.
+		return 0, errC2PASegIngest
+	}
 	if cfg.Prft == nil {
 		// All audio and video segments must have a prft box, see DASH-IF Live Media Ingest 1.2,
 		// clause 6.2 item 21, https://dashif.org/Ingest/#interface-1-requirements.

@@ -52,6 +52,9 @@ const c2paSegDigitalSourceType = "http://cv.iptc.org/newscodes/digitalsourcetype
 // errC2PASegEncrypted is returned when c2pa_seg is requested for pre-encrypted content.
 var errC2PASegEncrypted = errors.New("c2pa_seg: encrypted representations are not signed")
 
+// errC2PASegIngest is returned when c2pa_seg is requested for CMAF ingest.
+var errC2PASegIngest = errors.New("c2pa_seg cannot be combined with CMAF ingest")
+
 // c2paSegCredentials are the claim signers of c2pa_seg, one per algorithm, and the secret that
 // the manifest IDs are derived from.
 type c2paSegCredentials struct {
