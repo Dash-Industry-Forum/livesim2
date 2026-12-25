@@ -51,3 +51,81 @@ If you find a low priority issues is affecting your use case then the only way t
 9. Issue a Pull Request.
 10. The Admins will review your code and may optionally request conformance, functional or other changes. Work with them to resolve any issues.
 11. Upon acceptance, your code will be added to the main branch and available for all.
+
+Coding agents follow these conventions too, with the additions in [AGENTS.md](AGENTS.md).
+
+## Setting up
+
+The Go version needed is the one in [go.mod](go.mod). Build, test and lint with
+
+    make build
+    make test
+    make check
+
+The binaries end up in `out`. `make check` needs [golangci-lint](https://golangci-lint.run) v2.
+
+Pre-commit hooks run `go fmt`, `golangci-lint` and the unit tests, and check that the generated
+`*_templ.go` files are up to date. Install them once per clone with
+
+    make pre-commit-install
+
+which creates a Python virtual environment in `venv` with `pre-commit` and installs the hook.
+
+## Overview of the code
+
+There are three applications, each with its logic in an `app` package:
+
+- `cmd/livesim2`: the live source simulator, which serves VoD DASH assets as synchronized live streams
+- `cmd/dashfetcher`: downloads DASH VoD assets
+- `cmd/cmaf-ingest-receiver`: receives CMAF live ingest
+
+`livesim2` scans its `vodroot` directory for VoD assets at startup (`asset.go`) and keeps the timing of
+their segments. The options in the URL of a request are parsed into a `ResponseConfig` (`configurl.go`),
+and the MPD (`livempd.go`) and the segments (`livesegment.go`) are then generated for the current time.
+The query parameter `nowMS` sets another time, which the tests use.
+
+Code that does not depend on the server is in `pkg`, for example `pkg/drm` (CPIX and encryption),
+`pkg/scte35` and `pkg/patch` (MPD patches). The main external modules are
+[mp4ff](https://github.com/Eyevinn/mp4ff) for MP4 boxes and
+[dash-mpd](https://github.com/Eyevinn/dash-mpd) for MPDs.
+
+## Code conventions
+
+- Run `go fix -diff ./...` on new code. It should not suggest any changes.
+- Never edit a `*_templ.go` file. Change the `.templ` file, run `make templ`, and commit both.
+- A new URL option also needs its place in the README or the
+  [wiki](https://github.com/Dash-Industry-Forum/livesim2/wiki), in `cmd/livesim2/app/static/features.html`,
+  and, if users should find it there, on the `/urlgen` page (`handler_urlgen.go` and `urlgen.templ`).
+- Code comments describe the current behaviour. What was broken before and why it changed belongs in
+  the commit message and the pull request description.
+
+## Commit messages
+
+Commit messages follow the [Conventional Commits](https://www.conventionalcommits.org/) specification,
+for example
+
+- `feat(sgai): add startwithoffset=<0|1> to sgai_`
+- `fix(cmaf-ingest-receiver): correct the sizes in sidx when boxes grow`
+- `chore(deps): use Go 1.27.5`
+
+## Changelog
+
+Each change that users will notice adds an entry to the `[Unreleased]` section of
+[CHANGELOG.md](CHANGELOG.md), under one of the [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
+headings such as Added, Changed, Fixed and Removed. Keep each entry to one or two lines that say what
+changed for users and name the affected option, API or tool. Changes that users don't notice, such as
+tests, CI and refactoring, need no entry.
+
+## Releases
+
+The version is not in the code: `internal.Version()` reads what Go embeds from the git tag and commit.
+Maintainers release version X.Y.Z like this:
+
+1. On a branch `release/vX.Y.Z`, change only CHANGELOG.md, in a commit `chore(release): vX.Y.Z`:
+   - move the `[Unreleased]` entries to a new section `## [X.Y.Z] - YYYY-MM-DD`;
+   - reset `[Unreleased]` to "- Nothing yet";
+   - update the compare links at the end: `[Unreleased]` compares from `vX.Y.Z`, and `[X.Y.Z]` is new.
+2. Open a pull request and merge it. Other changes that the release needs go in pull requests of their
+   own before it.
+3. Tag the merge commit and push the tag, `git tag vX.Y.Z && git push origin vX.Y.Z`. That builds and
+   publishes the Docker image, whose `/version` then reports `vX.Y.Z`.
