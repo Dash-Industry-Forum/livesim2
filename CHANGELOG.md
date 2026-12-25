@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Complete audio segments are not sent before their last sample has ended, which is up to one audio frame after the end
+  of the video segment (#442).
 - `cmaf-ingest-receiver`: segments sent with the CMAF header in one request are stored one by one, split at `styp`,
   instead of as one, or failing with 500; media after the header without a segment `styp` gives 400 (#435).
 - `cmaf-ingest-receiver`: no crash when tracks are sent in parallel, a track has no segments yet, or an outage is longer

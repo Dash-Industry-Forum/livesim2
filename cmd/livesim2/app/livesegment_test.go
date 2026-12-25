@@ -1371,7 +1371,7 @@ func TestLiveSegmentSidx(t *testing.T) {
 				cfg, err := processURLCfg("/livesim2/"+tc.urlOpts+tc.asset+"/"+segPart, nowMS)
 				require.NoError(t, err)
 				rr := httptest.NewRecorder()
-				err = writeLiveSegment(slog.Default(), rr, cfg, nil, vodFS, a, segPart, nowMS, nil, false)
+				err = writeLiveSegment(t.Context(), slog.Default(), rr, cfg, nil, vodFS, a, segPart, nowMS, nil, false)
 				require.NoError(t, err, segPart)
 				f, err := mp4.DecodeFile(rr.Body)
 				require.NoError(t, err)
@@ -1491,6 +1491,136 @@ func TestEncryptHEVCInbandPPS(t *testing.T) {
 			for i := range clear {
 				require.Equal(t, clear[i].Data, dec[i].Data, "sample %d", i)
 			}
+		})
+	}
+}
+
+// TestAudioSegmentAvailability checks that a complete audio segment is not sent before its last sample
+// has ended, which is up to one audio frame after the end of the video segment, although it can be
+// requested from the end of the video segment.
+func TestAudioSegmentAvailability(t *testing.T) {
+	const videoEndMS = 102_000
+	const audioEndMS = 102_016 // 102.016 s is the first end of a 1024-sample frame from 102 s
+	vodFS := os.DirFS("testdata/assets")
+	cases := []struct {
+		desc, opts, asset, segment string
+		nowMS                      int
+		wantWaitMS                 int64
+	}{
+		{"video when available", "", "testpic_2s", "V300/50.m4s", videoEndMS, 0},
+		{"audio when video is available", "", "testpic_2s", "A48/50.m4s", videoEndMS, audioEndMS - videoEndMS},
+		{"audio in between", "", "testpic_2s", "A48/50.m4s", videoEndMS + 10, audioEndMS - videoEndMS - 10},
+		{"audio when available", "", "testpic_2s", "A48/50.m4s", audioEndMS, 0},
+		{"audio later", "", "testpic_2s", "A48/50.m4s", 110_000, 0},
+		{"early audio", "ato_1/", "testpic_2s", "A48/50.m4s", videoEndMS - 1000, audioEndMS - videoEndMS},
+		{"audio that is always available", "ato_inf/", "testpic_2s", "A48/50.m4s", 90_000, 0},
+		// The 2048 samples before the edit list make the audio end before the video.
+		{"audio with edit list", "", "WAVE/av", "aac/4800512.m4s", videoEndMS, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.desc, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				am := newAssetMgr(vodFS, "", false, false)
+				require.NoError(t, am.discoverAssets(slog.New(slog.DiscardHandler)))
+				a, ok := am.findAsset(tc.asset)
+				require.True(t, ok)
+				cfg, err := processURLCfg("/livesim2/"+tc.opts+tc.asset+"/"+tc.segment, tc.nowMS)
+				require.NoError(t, err)
+				if tc.asset == "WAVE/av" {
+					cfg.SegTimelineMode = SegTimelineModeTime
+				}
+				start := time.Now()
+				rr := httptest.NewRecorder()
+				err = writeLiveSegment(t.Context(), slog.Default(), rr, cfg, nil, vodFS, a, tc.segment, tc.nowMS, nil, false)
+				require.NoError(t, err)
+				require.Equal(t, tc.wantWaitMS, time.Since(start).Milliseconds())
+				require.NotZero(t, rr.Body.Len())
+
+				if tc.wantWaitMS > 0 {
+					ctx, cancel := context.WithCancel(t.Context())
+					cancel()
+					rr = httptest.NewRecorder()
+					err = writeLiveSegment(ctx, slog.Default(), rr, cfg, nil, vodFS, a, tc.segment, tc.nowMS, nil, false)
+					require.ErrorIs(t, err, context.Canceled)
+					require.Zero(t, rr.Body.Len())
+				}
+			})
+		})
+	}
+}
+
+// TestPresentationStart checks that the edit list only moves audio, and that a time that does not fit
+// in an int gives an error.
+func TestPresentationStart(t *testing.T) {
+	for _, tc := range []struct {
+		contentType string
+		newTime     uint64
+		want        int
+		wantErr     bool
+	}{
+		{"audio", 5000, 2952, false},
+		{"audio", 0, -2048, false},
+		{"video", 5000, 5000, false},
+		{"audio", math.MaxInt64 + 1, 0, true},
+	} {
+		rep := &RepData{ContentType: tc.contentType, EditListOffset: 2048}
+		got, err := segMeta{rep: rep, newTime: tc.newTime}.presentationStart()
+		require.Equal(t, tc.wantErr, err != nil)
+		require.Equal(t, tc.want, got)
+	}
+}
+
+// timedWriter is an http.ResponseWriter that records when the first byte after each flush is written.
+type timedWriter struct {
+	*httptest.ResponseRecorder
+	start  time.Time
+	atMS   []int64
+	middle bool
+}
+
+func (w *timedWriter) Write(p []byte) (int, error) {
+	if !w.middle {
+		w.atMS = append(w.atMS, time.Since(w.start).Milliseconds())
+		w.middle = true
+	}
+	return w.ResponseRecorder.Write(p)
+}
+
+func (w *timedWriter) Flush() { w.middle = false }
+
+// TestChunkPacing checks that each chunk is sent when its last sample has ended, if that is later than
+// the request, and not before. It runs in a synctest bubble, so the pacing takes no real time.
+func TestChunkPacing(t *testing.T) {
+	const nowMS = 100_700 // the segment starts at 100 s
+	cases := []struct {
+		desc, opts, asset, segment string
+		wantMS                     []int64 // when the chunks end, in ms after 100 s
+	}{
+		{"video", "", "testpic_2s", "V300/50.m4s", []int64{500, 1000, 1500, 2000}},
+		// The first audio frame starts at 100.011 s, and the chunks have 24, 23, 24 and 23 frames of 1024/48000 s.
+		{"audio", "", "testpic_2s", "A48/50.m4s", []int64{523, 1014, 1526, 2016}},
+		{"generated subtitles", "timesubsstpp_en/", "testpic_2s", "timestpp-en/50.m4s", []int64{500, 1000, 1500, 2000}},
+		// The same frames, but the edit list moves them 2048 samples earlier.
+		{"audio with edit list", "segtimeline_1/", "WAVE/av", "aac/4798464.m4s", []int64{480, 971, 1483, 1974}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.desc, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				server, _ := testLiveServer(t)
+				a, ok := server.assetMgr.findAsset(tc.asset)
+				require.True(t, ok)
+				cfg, err := processURLCfg("/livesim2/chunkdur_0.5/ato_1.5/"+tc.opts+tc.asset+"/"+tc.segment, nowMS)
+				require.NoError(t, err)
+				w := &timedWriter{ResponseRecorder: httptest.NewRecorder(), start: time.Now()}
+				_, err = writeSegment(t.Context(), w, slog.Default(), cfg, nil, server.assetMgr.vodFS, a,
+					tc.segment, nowMS, server.textTemplates, false)
+				require.NoError(t, err)
+				var want []int64
+				for _, endMS := range tc.wantMS {
+					want = append(want, max(100_000+endMS-nowMS, 0))
+				}
+				require.Equal(t, want, w.atMS)
+			})
 		})
 	}
 }

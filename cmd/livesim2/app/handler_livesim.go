@@ -390,7 +390,7 @@ func writeSegment(ctx context.Context, w http.ResponseWriter, log *slog.Logger, 
 		newSegmentPart, subSegmentPart, err := calcSubSegmentPart(segmentPart)
 		// Check if there is a sub-segment part
 		if newSegmentPart == "" && subSegmentPart == "" {
-			return 0, writeLiveSegment(log, w, cfg, drmCfg, vodFS, a, segmentPart, nowMS, tt, isLast)
+			return 0, writeLiveSegment(ctx, log, w, cfg, drmCfg, vodFS, a, segmentPart, nowMS, tt, isLast)
 		}
 		if err != nil {
 			return 0, err
@@ -399,14 +399,14 @@ func writeSegment(ctx context.Context, w http.ResponseWriter, log *slog.Logger, 
 		return 0, writeSubSegment(ctx, log, w, cfg, drmCfg, vodFS, a, newSegmentPart, subSegmentPart, nowMS, isLast)
 	}
 	if cfg.AvailabilityTimeCompleteFlag || isImage(segmentPart) {
-		return 0, writeLiveSegment(log, w, cfg, drmCfg, vodFS, a, segmentPart, nowMS, tt, isLast)
+		return 0, writeLiveSegment(ctx, log, w, cfg, drmCfg, vodFS, a, segmentPart, nowMS, tt, isLast)
 	}
 	// Only use chunked mode if chunk duration is explicitly configured
 	if cfg.ChunkDurS != nil {
 		return 0, writeChunkedSegment(ctx, log, w, cfg, drmCfg, vodFS, a, segmentPart, nowMS, tt, isLast)
 	}
 	// Default to non-chunked
-	return 0, writeLiveSegment(log, w, cfg, drmCfg, vodFS, a, segmentPart, nowMS, tt, isLast)
+	return 0, writeLiveSegment(ctx, log, w, cfg, drmCfg, vodFS, a, segmentPart, nowMS, tt, isLast)
 }
 
 var subSegmentRegex = regexp.MustCompile(`^(.*)_(\d+)$`)
