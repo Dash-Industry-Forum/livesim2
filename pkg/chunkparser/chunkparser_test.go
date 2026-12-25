@@ -195,7 +195,8 @@ func TestChunkParserBoxSize(t *testing.T) {
 		go func() { done <- p.Parse() }()
 		select {
 		case err := <-done:
-			require.ErrorContains(t, err, "moof box size")
+			require.ErrorIs(t, err, ErrBoxSize)
+			require.ErrorContains(t, err, "moof box with size")
 		case <-time.After(5 * time.Second):
 			t.Fatalf("Parse did not return for box size %d", size)
 		}
