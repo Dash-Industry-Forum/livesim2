@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `mfhd`, such as FFmpeg, get an MPD (#445).
 - `cmaf-ingest-receiver`: the times in `prft`, `emsg` and `sidx` boxes are changed like the media when a stream is
   shifted or rescaled, and a `sidx` box without `styp` is no longer dropped (#448).
+- `cmaf-ingest-receiver`: answers 400 instead of 500 to boxes with size 0 or 1 (64-bit size) and to boxes that cannot be
+  decoded.
 - `sgai_` periodic breaks stay in the MPD until they leave the timeshift buffer, as with `svta_` and `scte35_`, instead
   of leaving it when they end.
 - Test-asset MPDs: `testpic_2s/Manifest_thumbs.mpd`, `testpic_2s/cea608.mpd` and `testpic_6s/Manifest.mpd` signal

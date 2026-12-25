@@ -235,7 +235,7 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 			sr := bits.NewFixedSliceReader(cd.Data)
 			chunk, err := mp4.DecodeFileSR(sr, mp4.WithDecodeFlags(mp4.DecFileFlags(mp4.DecModeLazyMdat)))
 			if err != nil {
-				return fmt.Errorf("failed to decode chunk %d: %w", rsd.chunkNr, err)
+				return fmt.Errorf("%w: failed to decode chunk %d: %w", errBadBoxes, rsd.chunkNr, err)
 			}
 			if len(chunk.Segments) == 0 && chunk.Mfra != nil {
 				// An mfra box after the last segment ends the stream (DASH-IF Ingest 6.2 item 7).
@@ -433,6 +433,17 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 					"in a request of its own, or start each with such a styp box.", http.StatusBadRequest)
 				return
 			}
+			if errors.Is(err, chunkparser.ErrBoxSize) {
+				log.Error("Box size not accepted", "err", err)
+				http.Error(w, "A box has size 0 (to the end of the file), size 1 (64-bit size) or another size "+
+					"below 8. Each box must have its size in the 32-bit size field.", http.StatusBadRequest)
+				return
+			}
+			if errors.Is(err, errBadBoxes) {
+				log.Error("Boxes cannot be decoded", "err", err)
+				http.Error(w, "The MP4 boxes cannot be decoded", http.StatusBadRequest)
+				return
+			}
 			if errors.Is(err, io.ErrUnexpectedEOF) {
 				// The upload ended inside a box, so the segment is incomplete. With a 400 response,
 				// the ingest source should send it again (DASH-IF Ingest §4, items 14 and 19).
@@ -610,6 +621,9 @@ func warnIfShortSegment(log *slog.Logger, trd *trData, rsd *recSegData, masterSe
 	}
 }
 
+// errBadBoxes is returned for content with boxes that cannot be decoded.
+var errBadBoxes = errors.New("bad MP4 boxes")
+
 // errNoSegmentStart is returned for media that follows the CMAF header in a request without a
 // styp box that starts a segment, since the segments of the request cannot be found then.
 var errNoSegmentStart = errors.New("the media after the CMAF header does not start a segment")
@@ -709,7 +723,7 @@ func processInitSegment(log *slog.Logger, ch *channel, s stream, data []byte, is
 	}
 	iSeg, err := mp4.DecodeFileSR(sr)
 	if err != nil {
-		return nil, fmt.Errorf("failed to decode init segment: %w", err)
+		return nil, fmt.Errorf("%w: failed to decode init segment: %w", errBadBoxes, err)
 	}
 	init := iSeg.Init
 	err = ch.addInitDataAndUpdateTimescale(s, init)

@@ -11,6 +11,10 @@ import (
 // with SetMaxChunkSize.
 var ErrChunkTooLarge = errors.New("chunk too large")
 
+// ErrBoxSize is returned by Parse for a top-level box with a size below 8, which includes the
+// special sizes 0 (to the end of the file) and 1 (64-bit size).
+var ErrBoxSize = errors.New("box size not supported")
+
 // minGrowth is the smallest number of bytes by which the buffer grows.
 const minGrowth = 32 * 1024
 
@@ -63,7 +67,7 @@ func (p *MP4ChunkParser) SetBoxCallback(cb func(boxType string, box []byte) erro
 // The content must end with a complete box. Since the box sizes give the number of
 // bytes to expect, content that ends inside a box, such as a segment that was cut
 // short, gives io.ErrUnexpectedEOF. Box sizes 0 (to the end of the file) and 1
-// (64-bit size) are not supported and give an error.
+// (64-bit size) are not supported and give ErrBoxSize.
 func (p *MP4ChunkParser) Parse() error {
 	boxStart := 0 // start of the next box in buf
 	cd := ChunkData{
@@ -90,7 +94,7 @@ func (p *MP4ChunkParser) Parse() error {
 		size := int(binary.BigEndian.Uint32(p.buf[boxStart : boxStart+4]))
 		boxType := string(p.buf[boxStart+4 : boxStart+8])
 		if size < 8 {
-			return fmt.Errorf("%s box size %d not supported", boxType, size)
+			return fmt.Errorf("%w: %s box with size %d", ErrBoxSize, boxType, size)
 		}
 		if cd.IsInitSegment && startsMedia(boxType) {
 			// The init segment ends where the media starts.

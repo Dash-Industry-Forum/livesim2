@@ -242,3 +242,57 @@ func TestReceivingTooLargeChunk(t *testing.T) {
 		assert.False(t, testFileExists(filepath.Join(tmpDir, "ch", "video", "1.cmfv")))
 	})
 }
+
+// TestReceivingBadBoxSize checks that content with box size 0 (to the end of the file), 1 (64-bit size) or
+// another size below 8 is answered with 400 and is not stored, and that the track can continue after it.
+func TestReceivingBadBoxSize(t *testing.T) {
+	init, _ := videoTestData(t)
+	segment := videoSegment(t, 0, [2]uint32{0, 0})
+	// withSize returns data with another size of the first box of type boxType. With size 1, the box
+	// gets a correct 64-bit size.
+	withSize := func(data []byte, boxType string, size uint32) []byte {
+		pos := bytes.Index(data, []byte(boxType)) - 4
+		require.GreaterOrEqual(t, pos, 0, boxType)
+		out := binary.BigEndian.AppendUint32(bytes.Clone(data[:pos]), size)
+		out = append(out, boxType...)
+		if size == 1 {
+			out = binary.BigEndian.AppendUint64(out, uint64(binary.BigEndian.Uint32(data[pos:]))+8)
+		}
+		return append(out, data[pos+8:]...)
+	}
+	for _, size := range []uint32{0, 1, 7} {
+		for _, boxType := range []string{"ftyp", "moov", "styp", "moof", "mdat"} {
+			t.Run(fmt.Sprintf("%s=%d", boxType, size), func(t *testing.T) {
+				runIngest(t, t.TempDir(), 0, func(ti *testIngest) {
+					isInit := boxType == "ftyp" || boxType == "moov"
+					stored := filepath.Join(ti.chDir, "video", "0.cmfv")
+					body := segment
+					if isInit {
+						stored = filepath.Join(ti.chDir, "video", "init.cmfv")
+						body = init
+					} else {
+						ti.send("video.cmfv", init)
+					}
+					assert.Equal(ti.t, http.StatusBadRequest, ti.post("video.cmfv", withSize(body, boxType, size)))
+					assert.False(ti.t, testFileExists(stored), "bad content is not stored")
+					ti.send("video.cmfv", body)
+					assert.True(ti.t, testFileExists(stored))
+				})
+			})
+		}
+	}
+	for _, boxType := range []string{"mvhd", "traf", "tfdt"} {
+		t.Run(boxType+"=0", func(t *testing.T) {
+			runIngest(t, t.TempDir(), 0, func(ti *testIngest) {
+				body := segment
+				if boxType == "mvhd" {
+					body = init
+				} else {
+					ti.send("video.cmfv", init)
+				}
+				assert.Equal(ti.t, http.StatusBadRequest, ti.post("video.cmfv", withSize(body, boxType, 0)))
+				assert.False(ti.t, testFileExists(filepath.Join(ti.chDir, "video", "0.cmfv")))
+			})
+		})
+	}
+}
