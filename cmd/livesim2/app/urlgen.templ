@@ -328,6 +328,13 @@ templ urlgenPage(d urlGenData) {
 							<input type="checkbox" id="inbandps" name="inbandps" checked?={ d.InbandPS }/>
 						</label>
 					</details>
+					<details>
+						<summary>Producer reference time...</summary>
+						<label for="prft">
+							Write a ProducerReferenceTimeBox (prft) in front of each media segment, or of each chunk with chunked delivery. It gives the UTC time when the first frame entered the simulated encoder, and is signaled in the MPD.
+							<input type="checkbox" id="prft" name="prft" checked?={ d.Prft }/>
+						</label>
+					</details>
 					if d.C2PAAvailable {
 						<details>
 							<summary>C2PA signing (experimental)...</summary>

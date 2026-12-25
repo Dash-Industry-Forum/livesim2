@@ -44,6 +44,16 @@ HEVC) of the init segment are added in front of the slices of each IDR or IRAP p
 them. Since all MPDs of an asset share its Representations, this replaces separate avc3 copies of the
 content. It works with encryption, but not with pre-encrypted assets or `c2pa_vsi`.
 
+With `/prft_1`, a `ProducerReferenceTimeBox` (`prft`) is written in front of each media segment, or of
+each chunk with `chunkdur_`. livesim2 acts as a live encoder that a frame enters at its time on the live
+timeline. The box gives that UTC time for the first presented frame, together with the media time of the
+frame (`flags` 0, encoder input), so that a client can calculate the latency. The segment or chunk itself
+is available when its last frame has entered, so one segment or chunk duration later (less `ato_` for
+complete segments and for Partial Segments). The times are calculated and not read from the clock, so a
+segment is the same every time it is requested. The MPD signals the boxes with
+`ProducerReferenceTime@inband="true"` and `@type="encoder"`. [CMAF ingest](#cmaf-ingest-support) sends them
+by default.
+
 `<lang>` is a three-letter ISO 639-2 code, since it ends up in the SCTE 214-1 descriptor
 value — `<Accessibility schemeIdUri="urn:scte:dash:cc:cea-608:2015" value="CC1=eng"/>` —
 whose scheme is defined in those terms. That is a different language form from DASH's
@@ -462,6 +472,11 @@ receivers and validating ingest workflows.
 
 The CMAF ingest functionality converts livesim2's VoD-based live streams into CMAF segments
 and sends them via HTTP PUT requests to a destination URL in real-time.
+
+Each media segment, or each chunk with `chunkdur_`, is sent with a `ProducerReferenceTimeBox` (`prft`), as described
+for the URL option `prft_1` above. The DASH-IF Live Media Ingest Protocol requires this box in all audio and video
+segments since version 1.1 (see [clause 6.2, item 21, of version 1.2](https://dashif.org/Ingest/#interface-1-requirements)).
+To test a receiver without it, add `prft_0` to the `livesimURL`.
 
 #### CMAF Ingest REST API
 

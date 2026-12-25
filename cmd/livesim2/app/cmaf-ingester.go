@@ -109,6 +109,12 @@ func (cm *cmafIngesterMgr) NewCmafIngester(req CmafIngesterSetup) (nr uint64, er
 	if errHT != nil {
 		return 0, fmt.Errorf("failed to get config from request: %w", *errHT)
 	}
+	if cfg.Prft == nil {
+		// All audio and video segments must have a prft box, see DASH-IF Live Media Ingest 1.2,
+		// clause 6.2 item 21, https://dashif.org/Ingest/#interface-1-requirements.
+		// The URL option prft_0 turns the boxes off.
+		cfg.Prft = new(true)
+	}
 
 	contentPart := cfg.URLContentPart()
 	log.Debug("CMAF ingest content", "url", contentPart)
@@ -439,7 +445,7 @@ func (c *cmafIngester) start(ctx context.Context) {
 	// CMAF-Ingest interface
 	//
 	//    * Interface #1 may be to only send segments
-	//    * The metadata then need to be added like role in `kind` boxes`, but also prft
+	//    * The metadata then need to be added like role in `kind` boxes`
 	//    * Sending an MPD would help
 	//
 	//    * SCTE-35 events should be sent as a separate event stream. This will mostly have

@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Shaka Player 5.4.0 instances that get different personalized ads, as a preroll and at every break.
 - Low-latency MPDs (`chunkdur_` with `ato_`) signal the DASH-IF low-latency profile, a Resync element, an MPD validity
   expiration InbandEventStream (not with `periods_`), and `@qualityRanking` in Adaptation Sets with several Representations.
+- URL option `prft_1` writes a `ProducerReferenceTimeBox` (`prft`) in front of each media segment or chunk, with the
+  encoder input time of its first frame, and signals it in the MPD. CMAF ingest sends the boxes by default (#442)
 
 ### Changed
 

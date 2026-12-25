@@ -522,6 +522,10 @@ func writeLiveSegment(ctx context.Context, log *slog.Logger, w http.ResponseWrit
 				return fmt.Errorf("encryptFrags: %w", err)
 			}
 		}
+		if cfg.writesPrft() {
+			rep := outSeg.meta.rep
+			cfg.addSegmentPrft(outSeg.seg, getTrex(rep.initSeg), outSeg.meta.timescale, rep.EditListOffset)
+		}
 		if outSeg.meta.rep.ContentType == "audio" {
 			if err := waitUntilEnded(ctx, cfg, outSeg.meta, nowMS, start); err != nil {
 				return err
@@ -908,6 +912,9 @@ func prepareChunks(log *slog.Logger, vodFS fs.FS, a *asset, cfg *ResponseConfig,
 	if err != nil {
 		return so, nil, fmt.Errorf("chunkSegment: %w", err)
 	}
+	if cfg.writesPrft() {
+		chunks = cfg.addChunkPrfts(chunks, so.meta.timescale, rep.EditListOffset)
+	}
 	return so, chunks, nil
 }
 
@@ -969,13 +976,17 @@ func writeChunkedTimeSubsSegment(ctx context.Context, w http.ResponseWriter, cfg
 	if err != nil {
 		return true, err
 	}
-	chunks, err := genTimeSubsChunks(tss, cfg, tt, isLast)
+	subsChunks, err := genTimeSubsChunks(tss, cfg, tt, isLast)
 	if err != nil {
 		return true, fmt.Errorf("genTimeSubsChunks: %w", err)
 	}
+	chunks := chunkSeq(subsChunks)
+	if cfg.writesPrft() {
+		chunks = cfg.addChunkPrfts(chunks, SUBS_TIME_TIMESCALE, 0)
+	}
 	// No Content-Length, since the chunks are sent as they become available.
 	w.Header().Set("Content-Type", "application/mp4")
-	return true, writeChunksPaced(ctx, w, chunkSeq(chunks), tss.startMS, SUBS_TIME_TIMESCALE, cfg.StartTimeS, nowMS)
+	return true, writeChunksPaced(ctx, w, chunks, tss.startMS, SUBS_TIME_TIMESCALE, cfg.StartTimeS, nowMS)
 }
 
 // writeChunksPaced writes the chunks of a segment as they become available timewise.

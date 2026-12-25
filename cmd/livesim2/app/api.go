@@ -19,7 +19,7 @@ type CmafIngesterSetup struct {
 	DestRoot string `json:"destRoot" doc:"Destination URL root for assets" example:"https://server.com/upload"`
 	DestName string `json:"destName" doc:"Destination name for asset" example:"testpic_ingest"`
 	//nolint:lll
-	URL       string `json:"livesimURL" doc:"Full livesimURL without scheme and host" example:"/livesim2/segtimeline_1/testpic_2s/Manifest.mpd"`
+	URL       string `json:"livesimURL" doc:"Full livesimURL without scheme and host. Segments get prft boxes, as DASH-IF Live Media Ingest clause 6.2 item 21 requires (https://dashif.org/Ingest/#interface-1-requirements), unless the URL has the option prft_0" example:"/livesim2/segtimeline_1/testpic_2s/Manifest.mpd"`
 	TestNowMS *int   `json:"testNowMS,omitempty" doc:"Test: start time for step-wise sending"`
 	Duration  *int   `json:"duration,omitempty" doc:"Duration in seconds for the CMAF ingest session" example:"60"`
 	//nolint:lll

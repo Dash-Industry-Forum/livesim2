@@ -1355,8 +1355,10 @@ func TestLiveSegmentSidx(t *testing.T) {
 		{"video", "", "testpic_8s", "V300", 8},
 		{"video with SCTE-35 emsg", "scte35_1/", "testpic_8s", "V300", 8},
 		{"video with captions", "timecc608_CC1-eng/", "testpic_8s", "V300", 8},
+		{"video with prft", "prft_1/", "testpic_8s", "V300", 8},
 		{"encrypted video", "eccp_cbcs/", "testpic_8s", "V300", 8},
 		{"audio", "", "testpic_2s_av1", "A48", 2},
+		{"audio with prft", "prft_1/", "testpic_2s_av1", "A48", 2},
 	}
 	for _, tc := range cases {
 		t.Run(tc.desc, func(t *testing.T) {

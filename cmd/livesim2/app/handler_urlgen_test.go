@@ -422,6 +422,21 @@ func TestCreateURLInbandPS(t *testing.T) {
 	require.Contains(t, data.URL, "/testpic_2s/Manifest.mpd")
 }
 
+func TestCreateURLPrft(t *testing.T) {
+	q := url.Values{}
+	q.Set("asset", "testpic_2s")
+	q.Set("mpd", "Manifest.mpd")
+	q.Set("stl", "nr")
+	r := httptest.NewRequest("GET", "/urlgen/create?"+q.Encode(), nil)
+	require.NotContains(t, createURL(r, testAssetsInfo(), nil).URL, "prft")
+	q.Set("prft", "on")
+	r = httptest.NewRequest("GET", "/urlgen/create?"+q.Encode(), nil)
+	data := createURL(r, testAssetsInfo(), nil)
+	require.Empty(t, data.Errors)
+	require.True(t, data.Prft)
+	require.Contains(t, data.URL, "/prft_1/")
+}
+
 // TestCreateURLSSR checks that a low-delay AdaptationSet of ssrAS needs a chunk duration (#389).
 func TestCreateURLSSR(t *testing.T) {
 	create := func(chunkDurSSR string) urlGenData {
