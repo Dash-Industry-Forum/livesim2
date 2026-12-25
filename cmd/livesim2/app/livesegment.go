@@ -216,6 +216,19 @@ type segMeta struct {
 	timescale uint32
 }
 
+// presentationStart returns the start of the segment on the presentation timeline that the MPD uses.
+// It is before the decode time for an audio track with an edit list.
+func (m segMeta) presentationStart() (int, error) {
+	start, err := uint64ToInt(m.newTime)
+	if err != nil {
+		return 0, fmt.Errorf("newTime out of range: %w", err)
+	}
+	if m.rep.ContentType == "audio" && m.rep.EditListOffset > 0 {
+		start -= int(m.rep.EditListOffset)
+	}
+	return start, nil
+}
+
 // findSegMetaFromTime finds the proper segMeta if media time is OK, or returns error.
 // Time-related errors are TooEarly or Gone.
 // time is measured relative to period start + presentationTimeOffset (PTO).
@@ -484,9 +497,14 @@ func matchInit(segmentPart string, cfg *ResponseConfig, drmCfg *drm.DrmConfig, a
 	return im, nil
 }
 
-func writeLiveSegment(log *slog.Logger, w http.ResponseWriter, cfg *ResponseConfig, drmCfg *drm.DrmConfig, vodFS fs.FS,
-	a *asset, segmentPart string, nowMS int, tt *template.Template, isLast bool) error {
+// writeLiveSegment writes a segment as a whole.
+//
+// An audio segment can be requested from the end of the reference segment, but may end up to one
+// audio frame later. It is not sent before it has ended, so a request in that interval has to wait.
+func writeLiveSegment(ctx context.Context, log *slog.Logger, w http.ResponseWriter, cfg *ResponseConfig,
+	drmCfg *drm.DrmConfig, vodFS fs.FS, a *asset, segmentPart string, nowMS int, tt *template.Template, isLast bool) error {
 	log.Debug("writeLiveSegment", "segmentPart", segmentPart)
+	start := time.Now()
 	isTimeSubsMedia, err := writeTimeSubsMediaSegment(w, cfg, a, segmentPart, nowMS, tt, isLast)
 	if isTimeSubsMedia {
 		return err
@@ -502,6 +520,11 @@ func writeLiveSegment(log *slog.Logger, w http.ResponseWriter, cfg *ResponseConf
 			err := encryptFrags(log, cfg, drmCfg, outSeg.meta.rep, frags)
 			if err != nil {
 				return fmt.Errorf("encryptFrags: %w", err)
+			}
+		}
+		if outSeg.meta.rep.ContentType == "audio" {
+			if err := waitUntilEnded(ctx, cfg, outSeg.meta, nowMS, start); err != nil {
+				return err
 			}
 		}
 		updateSidx(outSeg.seg, outSeg.meta)
@@ -535,6 +558,36 @@ func writeLiveSegment(log *slog.Logger, w http.ResponseWriter, cfg *ResponseConf
 		return err
 	}
 	return nil
+}
+
+// waitUntilEnded waits until the segment described by meta has ended, less the availabilityTimeOffset.
+// It does not wait if that is infinite. nowMS is the time at start, and can be set to any value.
+func waitUntilEnded(ctx context.Context, cfg *ResponseConfig, meta segMeta, nowMS int, start time.Time) error {
+	ato := cfg.getAvailabilityTimeOffsetS()
+	if math.IsInf(ato, +1) {
+		return nil
+	}
+	startTime, err := meta.presentationStart()
+	if err != nil {
+		return err
+	}
+	timescale := int(meta.timescale)
+	availTime := startTime + int(meta.newDur) + cfg.StartTimeS*timescale
+	// As in CheckTimeValidity, a negative offset has no effect.
+	availTime -= int(math.Round(max(ato, 0) * float64(timescale)))
+	availMS := (availTime*1000 + timescale - 1) / timescale // rounded up, to not be early
+	wait := time.Duration(availMS-nowMS)*time.Millisecond - time.Since(start)
+	if wait <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 // updateSidx makes the segment index (sidx) that a segment brings from the VoD asset
@@ -898,13 +951,11 @@ func writeChunkedSegment(ctx context.Context, log *slog.Logger, w http.ResponseW
 	if isImage(segmentPart) {
 		return nil
 	}
-	rep := so.meta.rep
-
-	newTimeInt, err := uint64ToInt(so.meta.newTime)
+	startTime, err := so.meta.presentationStart()
 	if err != nil {
-		return fmt.Errorf("newTime out of range: %w", err)
+		return err
 	}
-	return writeChunksPaced(ctx, w, chunks, newTimeInt, rep.MediaTimescale, cfg.StartTimeS, nowMS)
+	return writeChunksPaced(ctx, w, chunks, startTime, so.meta.rep.MediaTimescale, cfg.StartTimeS, nowMS)
 }
 
 // writeChunkedTimeSubsSegment returns true and delivers a generated time subtitle segment
@@ -928,7 +979,7 @@ func writeChunkedTimeSubsSegment(ctx context.Context, w http.ResponseWriter, cfg
 }
 
 // writeChunksPaced writes the chunks of a segment as they become available timewise.
-// startMediaTime and timescale refer to the media timeline of the track in question.
+// startMediaTime is the start of the segment on the presentation timeline, in units of timescale.
 //
 // nowMS serves as reference for the current time and can be set to any value.
 func writeChunksPaced(ctx context.Context, w http.ResponseWriter, chunks iter.Seq2[chunk, error],
@@ -943,7 +994,7 @@ func writeChunksPaced(ctx context.Context, w http.ResponseWriter, chunks iter.Se
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		chunkAvailMS := chunkAvailTime * 1000 / timescale
+		chunkAvailMS := (chunkAvailTime*1000 + timescale - 1) / timescale // rounded up, to not be early
 		if chunkAvailMS >= nowMS {
 			nowUpdateMS := unixMS() - startUnixMS + nowMS
 			if chunkAvailMS >= nowUpdateMS {

@@ -88,7 +88,7 @@ func BenchmarkWriteLiveSegment(b *testing.B) {
 				w := &discardResponseWriter{h: http.Header{}}
 				b.ReportAllocs()
 				for b.Loop() {
-					if err := writeLiveSegment(benchLog, w, cfg, nil, vodFS, a, seg, 100_000, nil, false); err != nil {
+					if err := writeLiveSegment(b.Context(), benchLog, w, cfg, nil, vodFS, a, seg, 100_000, nil, false); err != nil {
 						b.Fatal(err)
 					}
 				}
