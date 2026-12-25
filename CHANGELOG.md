@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than the time-shift buffer; resent init segments are not added to the MPD again (#445).
 - `cmaf-ingest-receiver`: time shifts work for all chunks and for times since 1970, and sources that count fragments in
   `mfhd`, such as FFmpeg, get an MPD (#445).
+- `cmaf-ingest-receiver`: the media time in `prft` boxes is changed like the media when a stream is shifted or rescaled.
 - `sgai_` periodic breaks stay in the MPD until they leave the timeshift buffer, as with `svta_` and `scte35_`, instead
   of leaving it when they end.
 - Test-asset MPDs: `testpic_2s/Manifest_thumbs.mpd`, `testpic_2s/cea608.mpd` and `testpic_6s/Manifest.mpd` signal

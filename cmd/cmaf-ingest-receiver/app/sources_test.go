@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -198,6 +200,101 @@ func TestTimeShift(t *testing.T) {
 			})
 		})
 	}
+}
+
+// addPrfts adds a prft box in front of each moof of a segment. The media time is mediaOffset after
+// the tfdt time. The boxes have version 0 if the media time fits.
+func addPrfts(t *testing.T, segment []byte, mediaOffset uint64) []byte {
+	t.Helper()
+	f, err := mp4.DecodeFile(bytes.NewReader(segment))
+	require.NoError(t, err)
+	for _, seg := range f.Segments {
+		for _, frag := range seg.Fragments {
+			mediaTime := frag.Moof.Traf.Tfdt.BaseMediaDecodeTime() + mediaOffset
+			prft := mp4.CreatePrftBox(0, mp4.PrftTimeEncoderInput, 1, testNTP(mediaTime), mediaTime)
+			if mediaTime > math.MaxUint32 {
+				prft.Version = 1
+			}
+			frag.Children = slices.Insert(frag.Children, 0, mp4.Box(prft))
+		}
+	}
+	var out bytes.Buffer
+	require.NoError(t, f.Encode(&out))
+	return out.Bytes()
+}
+
+// testNTP returns an NTP time that is unique for the media time.
+func testNTP(mediaTime uint64) mp4.NTP64 {
+	return mp4.NTP64(mp4.NTPEpochOffset<<32 + mediaTime)
+}
+
+// readPrfts returns the prft boxes of a stored segment, one per fragment, and the tfdt times.
+func (ti *testIngest) readPrfts(track, name string) (prfts []*mp4.PrftBox, times []uint64) {
+	ti.t.Helper()
+	f, err := mp4.ReadMP4File(filepath.Join(ti.chDir, track, name))
+	require.NoError(ti.t, err)
+	for _, seg := range f.Segments {
+		for _, frag := range seg.Fragments {
+			require.Len(ti.t, frag.Prfts, 1)
+			prfts = append(prfts, frag.Prft)
+			times = append(times, frag.Moof.Traf.Tfdt.BaseMediaDecodeTime())
+		}
+	}
+	return prfts, times
+}
+
+// TestPrftTimeShift checks that the media times of the prft boxes are shifted like the media, and that
+// their NTP times are kept.
+func TestPrftTimeShift(t *testing.T) {
+	const offset = 9000
+	const timeShift = testVideoDur - offset
+	const mediaOffset = 7200         // composition offset of the first presented frame
+	const lastNrBefore32Bits = 24855 // the shift moves the media time of its first chunk beyond 32 bits
+	require.Less(t, lastNrBefore32Bits*testVideoDur+offset+mediaOffset, math.MaxUint32)
+	require.Greater(t, (lastNrBefore32Bits+1)*testVideoDur, math.MaxUint32)
+	init, _ := videoTestData(t)
+	for _, firstNr := range []int{0, lastNrBefore32Bits - 2, testEpochNr} {
+		t.Run(fmt.Sprintf("firstNr=%d", firstNr), func(t *testing.T) {
+			runIngest(t, t.TempDir(), 0, func(ti *testIngest) {
+				ti.send("video.cmfv", init)
+				for i := range 5 {
+					nr := uint32(firstNr + i)
+					segment := videoSegment(ti.t, uint64(nr)*testVideoDur+offset, [2]uint32{nr, nr})
+					ti.send("video.cmfv", addPrfts(ti.t, segment, mediaOffset))
+				}
+				for nr := firstNr + 3; nr <= firstNr+5; nr++ {
+					prfts, times := ti.readPrfts("video", fmt.Sprintf("%d.cmfv", nr))
+					require.Len(ti.t, prfts, 2)
+					for i, prft := range prfts {
+						assert.Equal(ti.t, uint64(nr*testVideoDur+i*testVideoDur/2), times[i], "segment %d", nr)
+						assert.Equal(ti.t, times[i]+mediaOffset, prft.MediaTime, "segment %d", nr)
+						assert.Equal(ti.t, testNTP(prft.MediaTime-timeShift), prft.NTPTimestamp, "segment %d", nr)
+						assert.Equal(ti.t, prft.MediaTime > math.MaxUint32, prft.Version == 1, "segment %d", nr)
+					}
+				}
+			})
+		})
+	}
+}
+
+// TestPrftRescale checks that the media time of a prft box is rescaled like the media, for a text
+// track with timescale 50000, which the receiver changes to 1000.
+func TestPrftRescale(t *testing.T) {
+	const inTime = 86208554400000
+	read := func(name string) []byte {
+		data, err := os.ReadFile(filepath.Join("testdata", "zero_3.84s", "text-nor-0", name))
+		require.NoError(t, err)
+		return data
+	}
+	runIngest(t, t.TempDir(), 0, func(ti *testIngest) {
+		ti.send("text.cmft", read("init_org.cmft"))
+		ti.send("text.cmft", addPrfts(ti.t, read("0.cmft"), 0))
+		prfts, times := ti.readPrfts("text", "8090.cmft")
+		require.Len(ti.t, prfts, 1)
+		assert.Equal(ti.t, uint64(inTime/50), times[0])
+		assert.Equal(ti.t, uint64(inTime/50), prfts[0].MediaTime)
+		assert.Equal(ti.t, testNTP(inTime), prfts[0].NTPTimestamp)
+	})
 }
 
 // TestFragmentNumbers checks a source that has times from 0 and counts fragments in mfhd, as
