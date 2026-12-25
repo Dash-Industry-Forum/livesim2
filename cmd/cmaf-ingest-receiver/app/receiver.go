@@ -152,6 +152,7 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 	var masterTimeShift int64
 	var trackTimeShift int64 // masterTimeShift in the incoming timescale of the track
 	rsd := &recSegData{name: trName}
+	var sidxs sidxSizes // sidx boxes of the media segment
 
 	// finishSegment closes the file of the media segment being received, which is then
 	// complete, and passes the segment to the channel.
@@ -245,9 +246,9 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 			if len(chunk.Segments) == 0 || len(chunk.Segments[0].Fragments) == 0 {
 				return fmt.Errorf("no segments or fragments in chunk")
 			}
-			seg := chunk.Segments[0]
 			log.Debug("Media chunk received", "chunkNr", rsd.chunkNr, "chName", stream.chName, "trName", trName)
-			moof := seg.Fragments[0].Moof
+			moof := chunk.Segments[0].Fragments[0].Moof
+			inSizes := boxSizes(chunk.Children)
 			trd := ch.getTrData(trName)
 			if trd == nil {
 				return fmt.Errorf("failed to find track data trName: %s", trName)
@@ -263,6 +264,7 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 			}
 
 			if rsd.chunkNr == 0 {
+				sidxs = sidxSizes{}
 				ch.mu.RLock()
 				masterTimescale = ch.masterTimescale
 				masterSegDur = ch.masterSegDuration
@@ -361,6 +363,12 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 			rsd.chunkNr++
 			rsd.totDur += dur
 			if rsd.isShifted || trd.timeScaleIn != trd.timeScaleOut {
+				if err = sidxs.addChunk(chunk.Children, inSizes); err != nil {
+					return fmt.Errorf("failed to change chunk: %w", err)
+				}
+				if err = sidxs.rewrite(ofh); err != nil {
+					return fmt.Errorf("failed to change stored chunk: %w", err)
+				}
 				data, err = encodeChunk(chunk)
 				if err != nil {
 					return fmt.Errorf("failed to encode chunk: %w", err)
@@ -544,7 +552,7 @@ func encodeChunk(chunk *mp4.File) ([]byte, error) {
 }
 
 // setTfdtTime sets the time of a tfdt box. A version 1 box keeps its version, also if the time
-// fits in version 0, since the sizes in a sidx box include the size of the tfdt box.
+// fits in version 0, since boxes must not shrink.
 func setTfdtTime(tfdt *mp4.TfdtBox, t uint64) {
 	version := tfdt.Version
 	tfdt.SetBaseMediaDecodeTime(t)
