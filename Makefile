@@ -77,14 +77,18 @@ clean:
 install: all
 	cp out/* $(GOPATH)/bin/
 
-.PHONY: venv
+venv:
 	python3 -m venv venv
 	venv/bin/pip install --upgrade pip
 	venv/bin/pip install pre-commit==4.2.0
 
+.PHONY: pre-commit-install
+pre-commit-install: venv
+	venv/bin/pre-commit install
+
 .PHONY: pre-commit
 pre-commit: venv
-	source venv/bin/activate && venv/bin/pre-commit run --all-files
+	venv/bin/pre-commit run --all-files
 
 .PHONY: update
 update:

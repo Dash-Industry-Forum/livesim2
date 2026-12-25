@@ -15,6 +15,9 @@ coverage.*
 # Dependency directories (remove the comment below to include it)
 vendor/
 
+# Virtual environment for the pre-commit hooks, see make venv
+/venv/
+
 # Build output of make build and make forlinux
 /out/
 /out-linux/
