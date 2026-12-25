@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -320,11 +321,17 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 				}
 			}
 			// Every chunk has a time of its own, so all of them are shifted and rescaled.
+			toOutTime := func(t uint64) uint64 {
+				return uint64(rescale(int64(t)+trackTimeShift, trd.timeScaleIn, trd.timeScaleOut))
+			}
 			inTime := moof.Traf.Tfdt.BaseMediaDecodeTime()
-			outTime := uint64(rescale(int64(inTime)+trackTimeShift, trd.timeScaleIn, trd.timeScaleOut))
+			outTime := toOutTime(inTime)
 			if outTime != inTime {
 				log.Debug("Time change", "inTime", inTime, "outTime", outTime, "seqNr", rsd.seqNr)
 				moof.Traf.Tfdt.SetBaseMediaDecodeTime(outTime)
+			}
+			for _, prft := range seg.Fragments[0].Prfts {
+				setPrftMediaTime(prft, toOutTime(prft.MediaTime))
 			}
 			if rsd.chunkNr == 0 {
 				rsd.dts = outTime
@@ -509,6 +516,15 @@ func rescale(t int64, from, to uint32) int64 {
 	}
 	f, o := int64(from), int64(to)
 	return t/f*o + t%f*o/f
+}
+
+// setPrftMediaTime sets the media time of a prft box, and the box version that its size needs.
+// The NTP time is kept, since it is the time of the same frame.
+func setPrftMediaTime(prft *mp4.PrftBox, mediaTime uint64) {
+	prft.MediaTime = mediaTime
+	if mediaTime > math.MaxUint32 {
+		prft.Version = 1 // version 0 has a 32-bit media_time
+	}
 }
 
 // segNrFromTime returns the number of the segment that starts closest to time t in timescale,
