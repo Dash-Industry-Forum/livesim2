@@ -212,6 +212,24 @@ func TestC2PASegRejections(t *testing.T) {
 	}
 }
 
+// TestC2PASegCmafIngest checks that CMAF ingest refuses c2pa_seg, with or without the c2pa option,
+// instead of sending segments without manifests.
+func TestC2PASegCmafIngest(t *testing.T) {
+	for _, enableC2PA := range []bool{true, false} {
+		_, server := c2paTestServerWith(t, enableC2PA)
+		cm := NewCmafIngesterMgr(server)
+		cm.Start()
+		_, err := cm.NewCmafIngester(CmafIngesterSetup{
+			DestRoot:  "http://receiver.invalid",
+			DestName:  "c2pa",
+			URL:       "/livesim2/c2pa_seg/testpic_2s/Manifest.mpd",
+			TestNowMS: new(610_000),
+		})
+		assert.ErrorIs(t, err, errC2PASegIngest, "c2pa option %t", enableC2PA)
+		assert.Empty(t, cm.ingesters)
+	}
+}
+
 // TestC2PASegDisabled checks that c2pa_seg needs a server with the c2pa option.
 func TestC2PASegDisabled(t *testing.T) {
 	ts, server := c2paTestServerWith(t, false)
@@ -345,6 +363,33 @@ func TestC2PASegChunked(t *testing.T) {
 		assert.Equal(t, plain, withoutC2PABox(t, seg), "the signed segment is the plain one plus the manifest box")
 		if nr == 298 {
 			assert.NotEqual(t, unchunkedManifest.ID, m.ID, "chunkdur_ makes another stream")
+		}
+	}
+}
+
+// TestC2PASegPrft checks that c2pa_seg signs the prft boxes of prft_1, and changes nothing else in
+// the segment: whole and chunked, and for assets with an edit list.
+func TestC2PASegPrft(t *testing.T) {
+	ts, server := c2paTestServer(t)
+	opts := c2paseg.VerifyOptions{Roots: c2paSegRoots(t, server)}
+	for _, chunkOpt := range []string{"", "chunkdur_0.5/"} {
+		for _, rep := range []string{"testpic_2s/V300", "testpic_2s/A48", "testpic_2s_low_delay/360", "WAVE/av/aac"} {
+			t.Run(chunkOpt+rep, func(t *testing.T) {
+				path := chunkOpt + rep + "/300.m4s?nowMS=610000"
+				status, plain := c2paGet(t, ts.URL+"/livesim2/prft_1/"+path)
+				require.Equal(t, http.StatusOK, status, string(plain))
+				status, seg := c2paGet(t, ts.URL+"/livesim2/prft_1/c2pa_seg/"+path)
+				require.Equal(t, http.StatusOK, status, string(seg))
+				_, err := c2paseg.Verify(seg, opts)
+				require.NoError(t, err)
+				assert.Equal(t, plain, withoutC2PABox(t, seg), "the signed segment is the plain one plus the manifest box")
+
+				prft := bytes.Index(seg, []byte("prft"))
+				require.Positive(t, prft)
+				seg[prft+12]++ // the NTP time, after the type, version and flags, and reference track ID
+				_, err = c2paseg.Verify(seg, opts)
+				assert.Error(t, err, "a changed prft time")
+			})
 		}
 	}
 }

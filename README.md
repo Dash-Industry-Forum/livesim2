@@ -1000,8 +1000,8 @@ after their headers are sent, so they have none.
   for a box after the last fragment of a segment (see
   [c2pa-org/specifications#134](https://github.com/c2pa-org/specifications/issues/134)). The
   pinned c2patool of the reference setup accepts it.
-- `c2pa_seg` cannot be combined with encryption (`drm_`, `eccp_`) or partial segments (`ssras_`)
-  yet.
+- `c2pa_seg` cannot be combined with encryption (`drm_`, `eccp_`), partial segments (`ssras_`) or
+  CMAF ingest yet.
 
 ### C2PA demo page
 
