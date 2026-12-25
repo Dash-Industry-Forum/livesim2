@@ -307,9 +307,10 @@ func boxTypes(f *mp4.File) []string {
 	return types
 }
 
-// addEmsgSidx adds emsg and sidx boxes to a video segment with two chunks that starts at time start.
-// The events of the version 1 boxes are one second after the start.
-func addEmsgSidx(t *testing.T, segment []byte, start uint64, withStyp bool) []byte {
+// addEmsgSidx adds emsg, prft and sidx boxes to a video segment with two chunks that starts at time
+// start. The events of the version 1 emsg boxes are one second after the start. The sidx box has one
+// reference per chunk. The tfdt and prft boxes have version boxVersion if their times fit.
+func addEmsgSidx(t *testing.T, segment []byte, start uint64, withStyp bool, boxVersion byte) []byte {
 	t.Helper()
 	f, err := mp4.DecodeFile(bytes.NewReader(segment))
 	require.NoError(t, err)
@@ -324,81 +325,119 @@ func addEmsgSidx(t *testing.T, segment []byte, start uint64, withStyp bool) []by
 		return &mp4.EmsgBox{Version: 1, TimeScale: timescale, SchemeIDURI: "urn:scte:scte35:2013:bin",
 			PresentationTime: start*uint64(timescale)/90000 + uint64(timescale)}
 	}
-	var frags []*mp4.Fragment
+	var chunks [][]byte
 	for _, seg := range f.Segments {
-		frags = append(frags, seg.Fragments...)
+		for _, frag := range seg.Fragments {
+			tfdt := frag.Moof.Traf.Tfdt
+			tfdt.Version = max(tfdt.Version, boxVersion)
+			frag.SetTrunDataOffsets()
+			mediaTime := tfdt.BaseMediaDecodeTime()
+			prft := mp4.CreatePrftBox(tfdt.Version, mp4.PrftTimeEncoderInput, 1, testNTP(mediaTime), mediaTime)
+			chunks = append(chunks, encode(prft, frag.Moof, frag.Mdat))
+		}
 	}
-	require.Len(t, frags, 2)
-	for _, frag := range frags {
-		frag.Moof.Traf.Tfdt.Version = 1 // also when the time fits in version 0
-		frag.SetTrunDataOffsets()
-	}
-	media := encode(&mp4.EmsgBox{Version: 0, TimeScale: 90000, PresentationTimeDelta: 90000, SchemeIDURI: "urn:x"},
-		frags[0].Moof, frags[0].Mdat, emsg(1000), frags[1].Moof, frags[1].Mdat)
-	sidx := &mp4.SidxBox{ReferenceID: 1, Timescale: 90000, EarliestPresentationTime: start,
-		SidxRefs: []mp4.SidxRef{{ReferencedSize: uint32(len(media)), SubSegmentDuration: testVideoDur}}}
+	require.Len(t, chunks, 2)
+	emsgV0 := &mp4.EmsgBox{Version: 0, TimeScale: 90000, PresentationTimeDelta: 90000, SchemeIDURI: "urn:x"}
+	chunks[0] = slices.Concat(encode(emsgV0), chunks[0])
+	chunks[1] = slices.Concat(encode(emsg(1000)), chunks[1])
+	sidx := &mp4.SidxBox{Version: boxVersion, ReferenceID: 1, Timescale: 90000, EarliestPresentationTime: start}
 	if start > math.MaxUint32 {
 		sidx.Version = 1
+	}
+	for _, chunk := range chunks {
+		sidx.SidxRefs = append(sidx.SidxRefs,
+			mp4.SidxRef{ReferencedSize: uint32(len(chunk)), SubSegmentDuration: testVideoDur / 2})
 	}
 	var out []byte
 	if withStyp {
 		out = encode(f.Segments[0].Styp)
 	}
-	return slices.Concat(out, encode(emsg(90000), sidx), media)
+	return slices.Concat(out, encode(emsg(90000), sidx), chunks[0], chunks[1])
 }
 
 // TestEmsgSidxTimeShift checks that emsg and sidx boxes are kept in place when the media is shifted, that
-// their times are shifted with it, and that the size in the sidx box is still correct.
+// their times are shifted with it, and that the sizes in the sidx box are still correct.
 func TestEmsgSidxTimeShift(t *testing.T) {
 	const offset = 9000
-	const lastNrBefore32Bits = 24855 // the shift moves the start of this segment beyond 32 bits
-	require.Less(t, lastNrBefore32Bits*testVideoDur+offset, math.MaxUint32)
-	require.Greater(t, (lastNrBefore32Bits+1)*testVideoDur, math.MaxUint32)
+	// The shift moves the second chunk of this segment beyond 32 bits, and the first chunk of the next one.
+	// If their tfdt and prft boxes have version 0, they grow.
+	const nrAt32Bits = 24855
+	require.Less(t, nrAt32Bits*testVideoDur+offset+testVideoDur/2-testVideoDur, math.MaxUint32)
+	require.Less(t, nrAt32Bits*testVideoDur, math.MaxUint32)
+	require.Greater(t, nrAt32Bits*testVideoDur+testVideoDur/2, math.MaxUint32)
+	require.Less(t, nrAt32Bits*testVideoDur+offset, math.MaxUint32)
 	init, _ := videoTestData(t)
-	for _, firstNr := range []int{0, lastNrBefore32Bits - 2, testEpochNr} {
+	type testCase struct {
+		firstNr    int
+		withStyp   bool
+		boxVersion byte
+	}
+	var cases []testCase
+	for _, firstNr := range []int{0, nrAt32Bits - 4, testEpochNr} {
 		for _, withStyp := range []bool{true, false} {
-			t.Run(fmt.Sprintf("firstNr=%d,styp=%t", firstNr, withStyp), func(t *testing.T) {
-				wantTypes := []string{"emsg", "sidx", "emsg", "moof", "mdat", "emsg", "moof", "mdat"}
-				if withStyp {
-					wantTypes = slices.Insert(wantTypes, 0, "styp")
-				}
-				runIngest(t, t.TempDir(), 0, func(ti *testIngest) {
-					ti.send("video.cmfv", init)
-					for i := range 5 {
-						nr := uint32(firstNr + i)
-						start := uint64(nr)*testVideoDur + offset
-						segment := videoSegment(ti.t, start, [2]uint32{nr, nr})
-						ti.send("video.cmfv", addEmsgSidx(ti.t, segment, start, withStyp))
-					}
-					for nr := firstNr + 3; nr <= firstNr+5; nr++ {
-						start := uint64(nr * testVideoDur)
-						f, err := mp4.ReadMP4File(filepath.Join(ti.chDir, "video", fmt.Sprintf("%d.cmfv", nr)))
-						require.NoError(ti.t, err)
-						require.Equal(ti.t, wantTypes, boxTypes(f))
-						var emsgs []*mp4.EmsgBox
-						var sidx *mp4.SidxBox
-						sizeAfterSidx := 0
-						for _, child := range f.Children {
-							if sidx != nil {
-								sizeAfterSidx += int(child.Size())
-							}
-							switch box := child.(type) {
-							case *mp4.EmsgBox:
-								emsgs = append(emsgs, box)
-							case *mp4.SidxBox:
-								sidx = box
-							}
-						}
-						assert.Equal(ti.t, []int{int(start), int(start) + testVideoDur/2}, ti.chunkTimes("video", nr))
-						assert.Equal(ti.t, start+90000, emsgs[0].PresentationTime, "version 1")
-						assert.Equal(ti.t, uint32(90000), emsgs[1].PresentationTimeDelta, "version 0")
-						assert.Equal(ti.t, start/90+1000, emsgs[2].PresentationTime, "second chunk, timescale 1000")
-						assert.Equal(ti.t, start, sidx.EarliestPresentationTime)
-						assert.Equal(ti.t, sizeAfterSidx, int(sidx.SidxRefs[0].ReferencedSize))
-					}
-				})
-			})
+			for _, boxVersion := range []byte{0, 1} {
+				cases = append(cases, testCase{firstNr: firstNr, withStyp: withStyp, boxVersion: boxVersion})
+			}
 		}
+	}
+	for _, c := range cases {
+		t.Run(fmt.Sprintf("firstNr=%d,styp=%t,version=%d", c.firstNr, c.withStyp, c.boxVersion), func(t *testing.T) {
+			wantTypes := []string{"emsg", "sidx", "emsg", "prft", "moof", "mdat", "emsg", "prft", "moof", "mdat"}
+			if c.withStyp {
+				wantTypes = slices.Insert(wantTypes, 0, "styp")
+			}
+			runIngest(t, t.TempDir(), 0, func(ti *testIngest) {
+				ti.send("video.cmfv", init)
+				var segments [][]byte
+				for i := range 5 {
+					nr := uint32(c.firstNr + i)
+					start := uint64(nr)*testVideoDur + offset
+					segment := videoSegment(ti.t, start, [2]uint32{nr, nr})
+					segments = append(segments, addEmsgSidx(ti.t, segment, start, c.withStyp, c.boxVersion))
+				}
+				if c.withStyp {
+					// The channel has started after two segments. Send the others in one request.
+					segments = append(segments[:2], slices.Concat(segments[2:]...))
+				}
+				for _, segment := range segments {
+					ti.send("video.cmfv", segment)
+				}
+				for nr := c.firstNr + 3; nr <= c.firstNr+5; nr++ {
+					start := uint64(nr * testVideoDur)
+					f, err := mp4.ReadMP4File(filepath.Join(ti.chDir, "video", fmt.Sprintf("%d.cmfv", nr)))
+					require.NoError(ti.t, err)
+					require.Equal(ti.t, wantTypes, boxTypes(f))
+					var emsgs []*mp4.EmsgBox
+					var sidx *mp4.SidxBox
+					var chunkSizes []int // sizes of the chunks after the sidx box, which end with an mdat box
+					size := 0
+					for _, child := range f.Children {
+						size += int(child.Size())
+						switch box := child.(type) {
+						case *mp4.EmsgBox:
+							emsgs = append(emsgs, box)
+						case *mp4.SidxBox:
+							sidx = box
+							size = 0
+						case *mp4.MdatBox:
+							chunkSizes = append(chunkSizes, size)
+							size = 0
+						case *mp4.MoofBox:
+							assert.GreaterOrEqual(ti.t, box.Traf.Tfdt.Version, c.boxVersion, "tfdt version")
+						}
+					}
+					assert.Equal(ti.t, []int{int(start), int(start) + testVideoDur/2}, ti.chunkTimes("video", nr))
+					assert.Equal(ti.t, start+90000, emsgs[0].PresentationTime, "version 1")
+					assert.Equal(ti.t, uint32(90000), emsgs[1].PresentationTimeDelta, "version 0")
+					assert.Equal(ti.t, start/90+1000, emsgs[2].PresentationTime, "second chunk, timescale 1000")
+					assert.Equal(ti.t, start, sidx.EarliestPresentationTime)
+					require.Len(ti.t, sidx.SidxRefs, 2)
+					for i, ref := range sidx.SidxRefs {
+						assert.Equal(ti.t, chunkSizes[i], int(ref.ReferencedSize), "segment %d chunk %d", nr, i)
+					}
+				}
+			})
+		})
 	}
 }
 
