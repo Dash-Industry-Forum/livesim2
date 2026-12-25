@@ -149,6 +149,7 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 	// track are read at the start of each media segment, since the first segments of the
 	// master track set them.
 	var masterTimescale, masterSegDur uint32
+	var masterTimeShift int64
 	var trackTimeShift int64 // masterTimeShift in the incoming timescale of the track
 	rsd := &recSegData{name: trName}
 
@@ -265,7 +266,7 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 				ch.mu.RLock()
 				masterTimescale = ch.masterTimescale
 				masterSegDur = ch.masterSegDuration
-				masterTimeShift := ch.masterTimeShift
+				masterTimeShift = ch.masterTimeShift
 				rsd.isShifted = ch.isShifted()
 				ch.mu.RUnlock()
 				trackTimeShift = 0
@@ -328,10 +329,17 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 			outTime := toOutTime(inTime)
 			if outTime != inTime {
 				log.Debug("Time change", "inTime", inTime, "outTime", outTime, "seqNr", rsd.seqNr)
-				moof.Traf.Tfdt.SetBaseMediaDecodeTime(outTime)
+				setTfdtTime(moof.Traf.Tfdt, outTime)
 			}
-			for _, prft := range seg.Fragments[0].Prfts {
-				setPrftMediaTime(prft, toOutTime(prft.MediaTime))
+			for _, child := range chunk.Children {
+				switch box := child.(type) {
+				case *mp4.PrftBox:
+					setPrftMediaTime(box, toOutTime(box.MediaTime))
+				case *mp4.EmsgBox:
+					shiftEmsg(box, masterTimeShift, masterTimescale)
+				case *mp4.SidxBox:
+					shiftSidx(box, masterTimeShift, masterTimescale)
+				}
 			}
 			if rsd.chunkNr == 0 {
 				rsd.dts = outTime
@@ -353,12 +361,10 @@ func (r *Receiver) SegmentHandlerFunc(w http.ResponseWriter, req *http.Request) 
 			rsd.chunkNr++
 			rsd.totDur += dur
 			if rsd.isShifted || trd.timeScaleIn != trd.timeScaleOut {
-				sw := bits.NewFixedSliceWriter(int(seg.Size()))
-				err = seg.EncodeSW(sw)
+				data, err = encodeChunk(chunk)
 				if err != nil {
-					return fmt.Errorf("failed to encode segment: %w", err)
+					return fmt.Errorf("failed to encode chunk: %w", err)
 				}
-				data = sw.Bytes()
 			}
 		}
 		n, err := ofh.Write(data)
@@ -516,6 +522,53 @@ func rescale(t int64, from, to uint32) int64 {
 	}
 	f, o := int64(from), int64(to)
 	return t/f*o + t%f*o/f
+}
+
+// encodeChunk returns all boxes of a chunk in the order they were received. The segments of
+// chunk do not include a sidx box that has no styp box before it.
+func encodeChunk(chunk *mp4.File) ([]byte, error) {
+	for _, seg := range chunk.Segments {
+		for _, frag := range seg.Fragments {
+			if frag.Moof == nil || frag.Mdat == nil {
+				return nil, fmt.Errorf("fragment without moof or mdat")
+			}
+			frag.SetTrunDataOffsets() // the size of the moof box may have changed
+		}
+	}
+	chunk.FragEncMode = mp4.EncModeBoxTree
+	sw := bits.NewFixedSliceWriter(int(chunk.Size()))
+	if err := chunk.EncodeSW(sw); err != nil {
+		return nil, err
+	}
+	return sw.Bytes(), nil
+}
+
+// setTfdtTime sets the time of a tfdt box. A version 1 box keeps its version, also if the time
+// fits in version 0, since the sizes in a sidx box include the size of the tfdt box.
+func setTfdtTime(tfdt *mp4.TfdtBox, t uint64) {
+	version := tfdt.Version
+	tfdt.SetBaseMediaDecodeTime(t)
+	tfdt.Version = max(tfdt.Version, version)
+}
+
+// shiftEmsg adds timeShift, which is in timescale, to the presentation time of an emsg box. The
+// time in a version 0 box is relative to the segment, so it is not changed.
+func shiftEmsg(emsg *mp4.EmsgBox, timeShift int64, timescale uint32) {
+	if timeShift == 0 || emsg.Version == 0 {
+		return
+	}
+	emsg.PresentationTime += uint64(rescale(timeShift, timescale, emsg.TimeScale))
+}
+
+// shiftSidx adds timeShift, which is in timescale, to the earliest presentation time of a sidx box.
+func shiftSidx(sidx *mp4.SidxBox, timeShift int64, timescale uint32) {
+	if timeShift == 0 {
+		return
+	}
+	sidx.EarliestPresentationTime += uint64(rescale(timeShift, timescale, sidx.Timescale))
+	if sidx.EarliestPresentationTime > math.MaxUint32 {
+		sidx.Version = 1 // version 0 has 32-bit times
+	}
 }
 
 // setPrftMediaTime sets the media time of a prft box, and the box version that its size needs.

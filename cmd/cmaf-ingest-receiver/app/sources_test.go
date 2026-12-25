@@ -236,6 +236,7 @@ func (ti *testIngest) readPrfts(track, name string) (prfts []*mp4.PrftBox, times
 	for _, seg := range f.Segments {
 		for _, frag := range seg.Fragments {
 			require.Len(ti.t, frag.Prfts, 1)
+			assert.Equal(ti.t, int(frag.Moof.Size()+frag.Mdat.HeaderSize()), int(frag.Moof.Traf.Trun.DataOffset))
 			prfts = append(prfts, frag.Prft)
 			times = append(times, frag.Moof.Traf.Tfdt.BaseMediaDecodeTime())
 		}
@@ -294,6 +295,143 @@ func TestPrftRescale(t *testing.T) {
 		assert.Equal(ti.t, uint64(inTime/50), times[0])
 		assert.Equal(ti.t, uint64(inTime/50), prfts[0].MediaTime)
 		assert.Equal(ti.t, testNTP(inTime), prfts[0].NTPTimestamp)
+	})
+}
+
+// boxTypes returns the types of the top-level boxes of a segment.
+func boxTypes(f *mp4.File) []string {
+	var types []string
+	for _, box := range f.Children {
+		types = append(types, box.Type())
+	}
+	return types
+}
+
+// addEmsgSidx adds emsg and sidx boxes to a video segment with two chunks that starts at time start.
+// The events of the version 1 boxes are one second after the start.
+func addEmsgSidx(t *testing.T, segment []byte, start uint64, withStyp bool) []byte {
+	t.Helper()
+	f, err := mp4.DecodeFile(bytes.NewReader(segment))
+	require.NoError(t, err)
+	encode := func(boxes ...mp4.Box) []byte {
+		var buf bytes.Buffer
+		for _, box := range boxes {
+			require.NoError(t, box.Encode(&buf))
+		}
+		return buf.Bytes()
+	}
+	emsg := func(timescale uint32) *mp4.EmsgBox {
+		return &mp4.EmsgBox{Version: 1, TimeScale: timescale, SchemeIDURI: "urn:scte:scte35:2013:bin",
+			PresentationTime: start*uint64(timescale)/90000 + uint64(timescale)}
+	}
+	var frags []*mp4.Fragment
+	for _, seg := range f.Segments {
+		frags = append(frags, seg.Fragments...)
+	}
+	require.Len(t, frags, 2)
+	for _, frag := range frags {
+		frag.Moof.Traf.Tfdt.Version = 1 // also when the time fits in version 0
+		frag.SetTrunDataOffsets()
+	}
+	media := encode(&mp4.EmsgBox{Version: 0, TimeScale: 90000, PresentationTimeDelta: 90000, SchemeIDURI: "urn:x"},
+		frags[0].Moof, frags[0].Mdat, emsg(1000), frags[1].Moof, frags[1].Mdat)
+	sidx := &mp4.SidxBox{ReferenceID: 1, Timescale: 90000, EarliestPresentationTime: start,
+		SidxRefs: []mp4.SidxRef{{ReferencedSize: uint32(len(media)), SubSegmentDuration: testVideoDur}}}
+	if start > math.MaxUint32 {
+		sidx.Version = 1
+	}
+	var out []byte
+	if withStyp {
+		out = encode(f.Segments[0].Styp)
+	}
+	return slices.Concat(out, encode(emsg(90000), sidx), media)
+}
+
+// TestEmsgSidxTimeShift checks that emsg and sidx boxes are kept in place when the media is shifted, that
+// their times are shifted with it, and that the size in the sidx box is still correct.
+func TestEmsgSidxTimeShift(t *testing.T) {
+	const offset = 9000
+	const lastNrBefore32Bits = 24855 // the shift moves the start of this segment beyond 32 bits
+	require.Less(t, lastNrBefore32Bits*testVideoDur+offset, math.MaxUint32)
+	require.Greater(t, (lastNrBefore32Bits+1)*testVideoDur, math.MaxUint32)
+	init, _ := videoTestData(t)
+	for _, firstNr := range []int{0, lastNrBefore32Bits - 2, testEpochNr} {
+		for _, withStyp := range []bool{true, false} {
+			t.Run(fmt.Sprintf("firstNr=%d,styp=%t", firstNr, withStyp), func(t *testing.T) {
+				wantTypes := []string{"emsg", "sidx", "emsg", "moof", "mdat", "emsg", "moof", "mdat"}
+				if withStyp {
+					wantTypes = slices.Insert(wantTypes, 0, "styp")
+				}
+				runIngest(t, t.TempDir(), 0, func(ti *testIngest) {
+					ti.send("video.cmfv", init)
+					for i := range 5 {
+						nr := uint32(firstNr + i)
+						start := uint64(nr)*testVideoDur + offset
+						segment := videoSegment(ti.t, start, [2]uint32{nr, nr})
+						ti.send("video.cmfv", addEmsgSidx(ti.t, segment, start, withStyp))
+					}
+					for nr := firstNr + 3; nr <= firstNr+5; nr++ {
+						start := uint64(nr * testVideoDur)
+						f, err := mp4.ReadMP4File(filepath.Join(ti.chDir, "video", fmt.Sprintf("%d.cmfv", nr)))
+						require.NoError(ti.t, err)
+						require.Equal(ti.t, wantTypes, boxTypes(f))
+						var emsgs []*mp4.EmsgBox
+						var sidx *mp4.SidxBox
+						sizeAfterSidx := 0
+						for _, child := range f.Children {
+							if sidx != nil {
+								sizeAfterSidx += int(child.Size())
+							}
+							switch box := child.(type) {
+							case *mp4.EmsgBox:
+								emsgs = append(emsgs, box)
+							case *mp4.SidxBox:
+								sidx = box
+							}
+						}
+						assert.Equal(ti.t, []int{int(start), int(start) + testVideoDur/2}, ti.chunkTimes("video", nr))
+						assert.Equal(ti.t, start+90000, emsgs[0].PresentationTime, "version 1")
+						assert.Equal(ti.t, uint32(90000), emsgs[1].PresentationTimeDelta, "version 0")
+						assert.Equal(ti.t, start/90+1000, emsgs[2].PresentationTime, "second chunk, timescale 1000")
+						assert.Equal(ti.t, start, sidx.EarliestPresentationTime)
+						assert.Equal(ti.t, sizeAfterSidx, int(sidx.SidxRefs[0].ReferencedSize))
+					}
+				})
+			})
+		}
+	}
+}
+
+// TestEmsgSidxRescale checks that emsg and sidx boxes, which have their own timescale, are not changed when the
+// timescale of a text track is.
+func TestEmsgSidxRescale(t *testing.T) {
+	const inTime = 86208554400000
+	read := func(name string) []byte {
+		data, err := os.ReadFile(filepath.Join("testdata", "zero_3.84s", "text-nor-0", name))
+		require.NoError(t, err)
+		return data
+	}
+	sidx := &mp4.SidxBox{Version: 1, ReferenceID: 1, Timescale: 50000, EarliestPresentationTime: inTime,
+		SidxRefs: []mp4.SidxRef{{ReferencedSize: 1000, SubSegmentDuration: 192000}}}
+	emsg := &mp4.EmsgBox{Version: 1, TimeScale: 50000, PresentationTime: inTime, SchemeIDURI: "urn:x"}
+	f, err := mp4.DecodeFile(bytes.NewReader(read("0.cmft")))
+	require.NoError(t, err)
+	f.Children = slices.Insert(f.Children, slices.Index(boxTypes(f), "moof"), mp4.Box(sidx), mp4.Box(emsg))
+	f.FragEncMode = mp4.EncModeBoxTree
+	var segment bytes.Buffer
+	require.NoError(t, f.Encode(&segment))
+	runIngest(t, t.TempDir(), 0, func(ti *testIngest) {
+		ti.send("text.cmft", read("init_org.cmft"))
+		ti.send("text.cmft", segment.Bytes())
+		got, err := mp4.ReadMP4File(filepath.Join(ti.chDir, "text", "8090.cmft"))
+		require.NoError(ti.t, err)
+		require.Equal(ti.t, boxTypes(f), boxTypes(got))
+		frag := got.Segments[0].Fragments[0]
+		assert.Equal(ti.t, uint64(inTime/50), frag.Moof.Traf.Tfdt.BaseMediaDecodeTime())
+		require.Len(ti.t, frag.Emsgs, 1)
+		assert.Equal(ti.t, emsg, frag.Emsgs[0])
+		require.NotNil(ti.t, got.Sidx, "there is no styp box, so the sidx box belongs to the file")
+		assert.Equal(ti.t, sidx.EarliestPresentationTime, got.Sidx.EarliestPresentationTime)
 	})
 }
 
