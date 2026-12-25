@@ -280,6 +280,9 @@ func writeTimeSubsMediaSegment(w http.ResponseWriter, cfg *ResponseConfig, a *as
 	if isLast {
 		mediaSeg.Styp.AddCompatibleBrands([]string{"lmsg"})
 	}
+	if cfg.writesPrft() {
+		cfg.addSegmentPrft(mediaSeg, nil, SUBS_TIME_TIMESCALE, 0)
+	}
 	length := int(mediaSeg.Size())
 	w.Header().Set("Content-Type", "application/mp4")
 	w.Header().Set("Content-Length", strconv.Itoa(length))

@@ -30,6 +30,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Eyevinn/mp4ff/mp4"
 	"github.com/fxamacker/cbor/v2"
@@ -187,7 +188,7 @@ func (s *Signer) SignSegment(seg *mp4.MediaSegment, seqNr uint64, timescale, dur
 	if err != nil {
 		return nil, err
 	}
-	seg.Fragments[0].AddEmsg(&mp4.EmsgBox{
+	addEmsg(seg.Fragments[0], &mp4.EmsgBox{
 		Version:       0,
 		TimeScale:     timescale,
 		EventDuration: duration,
@@ -228,6 +229,14 @@ func (s *Signer) SignSegment(seg *mp4.MediaSegment, seqNr uint64, timescale, dur
 	}
 	copy(emsg.MessageData, messageData) // emsg.MessageData is a subslice of out
 	return out, nil
+}
+
+// addEmsg inserts emsg right before the moof of frag, and so after any prft box, which comes
+// before the emsg boxes in a CMAF chunk (ISO/IEC 23000-19 Table 7). Fragment.AddEmsg would
+// put it first if the fragment has no other emsg.
+func addEmsg(frag *mp4.Fragment, emsg *mp4.EmsgBox) {
+	i := slices.IndexFunc(frag.Children, func(b mp4.Box) bool { return b.Type() == "moof" })
+	frag.Children = slices.Insert(frag.Children, max(i, 0), mp4.Box(emsg))
 }
 
 // messageData returns the COSE_Sign1 over the segment-info-map with hash and seqNr.

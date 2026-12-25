@@ -127,6 +127,7 @@ type ResponseConfig struct {
 	TimeSubsRegion               int                  `json:"TimeSubsRegion,omitempty"`
 	CC608                        *CC608Config         `json:"CC608,omitempty"`
 	InbandPS                     bool                 `json:"InbandPS,omitempty"` // avc3/hev1 with in-band parameter sets
+	Prft                         *bool                `json:"Prft,omitempty"`     // prft boxes. nil: only for CMAF ingest
 	C2PAVSI                      bool                 `json:"C2PAVSI,omitempty"`
 	Host                         string               `json:"Host,omitempty"`
 	PatchTTL                     int                  `json:"Patch,omitempty"`
@@ -445,6 +446,13 @@ cfgLoop:
 			case "0":
 			default:
 				sc.err = fmt.Errorf("inbandps: value %q is not 0 or 1", val)
+			}
+		case "prft": // ProducerReferenceTimeBox in front of each media segment or chunk
+			switch val {
+			case "0", "1":
+				cfg.Prft = new(val == "1")
+			default:
+				sc.err = fmt.Errorf("prft: value %q is not 0 or 1", val)
 			}
 		case "c2pa": // C2PA live media signing: vsi (Verifiable Segment Info)
 			if val != "vsi" {

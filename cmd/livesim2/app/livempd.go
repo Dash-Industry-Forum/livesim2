@@ -879,14 +879,16 @@ func createServiceDescription(latencyTargetMS uint32) []*m.ServiceDescriptionTyp
 }
 
 // createProducerReferenceTimes creates the ProducerReferenceTime for an AdaptationSet.
+// inband tells that every segment has a prft box, see addPrft.
 //
 // utcTiming is the timing anchor that the wall-clock time is synchronized with. ISO/IEC
 // 23009-1 Table 51 requires the same UTC Timing descriptor to be present in the MPD as
 // well, so the caller passes the MPD's own descriptor rather than a fixed one. It is nil
 // when the MPD carries no UTCTiming at all, and the element is then left out.
-func createProducerReferenceTimes(startTimeS int, utcTiming *m.DescriptorType) []*m.ProducerReferenceTimeType {
+func createProducerReferenceTimes(startTimeS int, utcTiming *m.DescriptorType, inband bool) []*m.ProducerReferenceTimeType {
 	prt := m.ProducerReferenceTimeType{
 		Id:               0,
+		Inband:           inband,
 		PresentationTime: 0,
 		Type:             "encoder",
 		WallClockTime:    string(m.ConvertToDateTime(float64(startTimeS))),
@@ -1059,7 +1061,8 @@ func (s segEntries) lastTime() uint64 {
 	return t - lastD
 }
 
-// setOffsetInAdaptationSet sets the availabilityTimeOffset in the AdaptationSet.
+// setOffsetInAdaptationSet sets the availabilityTimeOffset in the AdaptationSet, and the
+// ProducerReferenceTime if it is low-latency or has prft boxes in the segments.
 // Returns ErrAtoInfTimeline if infinite ato set with timeline.
 func setOffsetInAdaptationSet(cfg *ResponseConfig, as *m.AdaptationSetType,
 	utcTiming *m.DescriptorType) (atoMS int, err error) {
@@ -1075,12 +1078,13 @@ func setOffsetInAdaptationSet(cfg *ResponseConfig, as *m.AdaptationSetType,
 	if ato != 0 {
 		as.SegmentTemplate.AvailabilityTimeOffset = m.FloatInf64(ato)
 	}
+	isLowLatency := !cfg.AvailabilityTimeCompleteFlag && ato > 0
+	inbandPrft := cfg.writesPrft() && as.ContentType != "image"
 	if !cfg.AvailabilityTimeCompleteFlag {
 		as.SegmentTemplate.AvailabilityTimeComplete = new(false)
-		if cfg.getAvailabilityTimeOffsetS() > 0 {
-			as.SegmentTemplate.AvailabilityTimeOffset = m.FloatInf64(cfg.getAvailabilityTimeOffsetS())
-			as.ProducerReferenceTimes = createProducerReferenceTimes(cfg.StartTimeS, utcTiming)
-		}
+	}
+	if isLowLatency || inbandPrft {
+		as.ProducerReferenceTimes = createProducerReferenceTimes(cfg.StartTimeS, utcTiming, inbandPrft)
 	}
 	atoMS = int(1000 * ato)
 	return atoMS, nil

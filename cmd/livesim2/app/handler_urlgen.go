@@ -174,6 +174,7 @@ type urlGenData struct {
 	TimeSubsSegNr               string // 1 to show the segment number in the cue text, 0 to leave it out
 	TimeCC608                   string // in-band CTA-608 caption channel and language (e.g. CC1-eng)
 	InbandPS                    bool   // in-band parameter sets (avc3/hev1)
+	Prft                        bool   // prft box in front of segments and chunks
 	C2PA                        string // C2PA signing method of the c2pa_ option, "" for none
 	C2PAAvailable               bool   // the server runs with --c2pa, so the C2PA settings are shown
 	C2PAMethods                 []nameWithSelect
@@ -498,6 +499,10 @@ func createURL(r *http.Request, aInfo assetsInfo, drmCfg *drm.DrmConfig) urlGenD
 	if q.Get("inbandps") != "" {
 		data.InbandPS = true
 		sb.WriteString("inbandps_1/")
+	}
+	if q.Get("prft") != "" {
+		data.Prft = true
+		sb.WriteString("prft_1/")
 	}
 	drm := q.Get("drm")
 	switch drm {

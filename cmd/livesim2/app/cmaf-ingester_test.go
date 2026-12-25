@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -195,6 +196,84 @@ func TestCmafIngesterResend(t *testing.T) {
 	}
 }
 
+// TestCmafIngesterPrft checks that the ingester sends the same prft boxes as the URL option prft_1
+// gives, unless prft_0 is set.
+func TestCmafIngesterPrft(t *testing.T) {
+	cfg := ServerConfig{VodRoot: "testdata/assets", TimeoutS: 0, LogFormat: logging.LogDiscard}
+	require.NoError(t, logging.InitSlog(cfg.LogLevel, cfg.LogFormat))
+	cases := []struct {
+		desc     string
+		opts     string
+		wantPrft bool
+		nrChunks int
+	}{
+		{"complete segments", "timesubsstpp_en/", true, 1},
+		{"chunks", "ato_1/chunkdur_1/", true, 2},
+		{"prft_1", "prft_1/", true, 1},
+		{"prft_0", "prft_0/", false, 1},
+		{"prft_0 with chunks", "prft_0/ato_1/chunkdur_1/", false, 2},
+	}
+	for _, c := range cases {
+		t.Run(c.desc, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				server, err := SetupServer(context.Background(), &cfg)
+				require.NoError(t, err)
+				cm := NewCmafIngesterMgr(server)
+				cm.Start()
+				rc := newCmafReceiverTestServer()
+				recServer := httptest.NewTestServer(t, rc)
+				cm.client = recServer.Client()
+				cId, err := cm.NewCmafIngester(CmafIngesterSetup{
+					DestRoot:  recServer.URL,
+					DestName:  "ingest",
+					URL:       "/livesim2/" + c.opts + "testpic_2s/Manifest.mpd",
+					TestNowMS: new(10000),
+				})
+				require.NoError(t, err)
+				cI := cm.ingesters[cId]
+				ctx, cancel := context.WithCancel(context.Background())
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					cI.start(ctx)
+				}()
+				cI.triggerNextSegment()
+				synctest.Sleep(4 * time.Second) // the chunks are paced
+				cancel()
+				<-done
+
+				rc.mu.Lock()
+				defer rc.mu.Unlock()
+				nrMedia := 0
+				for path, data := range rc.receivedSegments {
+					if strings.Contains(path, "/init.") {
+						continue
+					}
+					nrMedia++
+					frags := decodeFragments(t, data)
+					require.Len(t, frags, c.nrChunks, path)
+					for _, frag := range frags {
+						require.Equal(t, c.wantPrft, frag.Prft != nil, path)
+					}
+
+					// The segment is the same as the one that a client gets with the option set.
+					segPath := strings.TrimSuffix(strings.TrimPrefix(path, "ingest/"), filepath.Ext(path)) + ".m4s"
+					wantOpts := c.opts
+					if c.wantPrft {
+						wantOpts = "prft_1/" + strings.TrimPrefix(c.opts, "prft_1/")
+					}
+					rr := httptest.NewRecorder()
+					server.Router.ServeHTTP(rr, httptest.NewRequest(http.MethodGet,
+						"/livesim2/"+wantOpts+"testpic_2s/"+segPath+"?nowMS=20000", nil))
+					require.Equal(t, http.StatusOK, rr.Code, segPath)
+					require.Equal(t, rr.Body.Bytes(), data, path)
+				}
+				require.Equal(t, len(cI.repsData), nrMedia, "one media segment for each track")
+			})
+		})
+	}
+}
+
 type cmafReceiverTestServer struct {
 	mu                      sync.Mutex
 	receivedSegments        map[string][]byte
@@ -252,6 +331,7 @@ func (s *cmafReceiverTestServer) ServeHTTP(w http.ResponseWriter, r *http.Reques
 
 	buf := make([]byte, 32*1024)
 	cp := chunkparser.NewMP4ChunkParser(r.Body, buf, func(cd chunkparser.ChunkData) error {
+		cd.Data = bytes.Clone(cd.Data) // the parser reuses its buffer
 		ci = append(ci, cd)
 		return nil
 	})
