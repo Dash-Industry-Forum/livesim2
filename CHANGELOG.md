@@ -33,9 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sgai_` limits the `timeShiftBufferDepth` to 180 s (a larger `tsbd_` is reduced), so the MPD holds at most six breaks.
 - Go 1.27.5 or later is required (`go.mod`), for its security fixes in cgo, the go command, the compiler, the linker,
   `net/http`, `mime/multipart` and `encoding/json`.
-- hi264 bumped to v0.12.3, which makes the AD BREAK slate about three times faster to generate; also mp4ff v0.63.0,
-  templ v0.3.1118, cbor v2.10.0, pflag v1.1.0 (`--help` shows boolean flags as `--flag[=true|false]`) and x/net v0.64.0
-  (fixes GO-2026-7051).
+- hi264 bumped to v0.12.3, which makes the AD BREAK slate about three times faster to generate; also mp4ff v0.65.0,
+  dash-mpd v0.20.0, templ v0.3.1118, cbor v2.10.0, pflag v1.1.0 (`--help` shows boolean flags as `--flag[=true|false]`)
+  and x/net v0.64.0 (fixes GO-2026-7051).
 
 ### Fixed
 
@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   decoded.
 - `sgai_` periodic breaks stay in the MPD until they leave the timeshift buffer, as with `svta_` and `scte35_`, instead
   of leaving it when they end.
+- A `>` in the text of a VoD MPD, such as in a `BaseURL`, no longer hangs livesim2 at startup, and assets whose MPD has
+  durations with years and months, such as `P0Y0M0DT0H0M4S`, are no longer skipped.
 - Test-asset MPDs: `testpic_2s/Manifest_thumbs.mpd`, `testpic_2s/cea608.mpd` and `testpic_6s/Manifest.mpd` signal
   DASH-IF IOP simple instead of the unknown profile `urn:com:dashif:dash264`, the thumbnail Adaptation Set has
   `segmentAlignment`, and `cea608.mpd` has the 8 s duration of its segments instead of 1 h.
