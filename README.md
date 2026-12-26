@@ -980,7 +980,7 @@ after their headers are sent, so they have none.
 
 ### Per-segment manifests (`c2pa_seg`)
 
-- Add `c2pa_seg` to the URL, as in `/livesim2/c2pa_seg/testpic_2s/Manifest.mpd`. Each clear audio
+- Add `c2pa_seg` to the URL, as in `/livesim2/c2pa_seg/testpic_2s/Manifest.mpd`. Each audio
   and video init and media segment gets its own C2PA manifest, in a `uuid` box after the `styp`
   (C2PA 2.5 §15.4). A media segment's manifest has a `c2pa.hash.bmff.v3` hash of the segment and a
   `c2pa.livevideo.segment` assertion with the segment number as `sequenceNumber`, and the manifest
@@ -1002,8 +1002,10 @@ after their headers are sent, so they have none.
   members can read; there is a
   [public summary](https://github.com/c2pa-org/specifications/issues/134#issuecomment-7675454790).
   The pinned c2patool of the reference setup accepts the placement.
-- `c2pa_seg` cannot be combined with encryption (`drm_`, `eccp_`), partial segments (`ssras_`) or
-  CMAF ingest yet.
+- Encrypted streams (`eccp_`, `drm_`, and pre-encrypted assets) are signed after the encryption, as
+  in `/livesim2/c2pa_seg/eccp_cbcs/testpic_2s/Manifest.mpd`. The hash covers the encrypted samples,
+  so a player can check a segment without the key, before it decrypts it.
+- `c2pa_seg` cannot be combined with partial segments (`ssras_`) or CMAF ingest yet.
 
 ### C2PA demo page
 

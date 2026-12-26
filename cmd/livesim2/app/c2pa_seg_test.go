@@ -12,12 +12,15 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Dash-Industry-Forum/livesim2/pkg/c2paseg"
+	"github.com/Dash-Industry-Forum/livesim2/pkg/drm"
+	"github.com/Dash-Industry-Forum/livesim2/pkg/logging"
 	"github.com/Eyevinn/mp4ff/mp4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -199,7 +202,6 @@ func TestC2PASegRejections(t *testing.T) {
 		desc, url, wantErr string
 	}{
 		{"partial segments", "c2pa_seg/ssras_2,1/chunkdurssr_2,0.5/testpic_2s/Manifest.mpd", "c2pa_seg cannot be combined with ssras"},
-		{"drm", "c2pa_seg/drm_EZDRM1/testpic_2s/Manifest.mpd", "drm"},
 		{"both methods", "c2pa_seg/c2pa_vsi/testpic_2s/Manifest.mpd", "choose one method"},
 		{"algorithm without c2pa_seg", "c2paalg_es256/testpic_2s/Manifest.mpd", "c2paalg needs c2pa_seg"},
 		{"unknown algorithm", "c2pa_seg/c2paalg_mldsa44/testpic_2s/Manifest.mpd", "unknown algorithm"},
@@ -390,6 +392,129 @@ func TestC2PASegPrft(t *testing.T) {
 				_, err = c2paseg.Verify(seg, opts)
 				assert.Error(t, err, "a changed prft time")
 			})
+		}
+	}
+}
+
+// TestC2PASegEncrypted checks that c2pa_seg signs the encrypted init and media segments of eccp_ and
+// drm_, whole and chunked, and that a signed segment still decrypts to the clear samples.
+func TestC2PASegEncrypted(t *testing.T) {
+	ts, server := c2paTestServer(t)
+	drmCfg, err := drm.ReadDrmConfig("testdata/drm.json")
+	require.NoError(t, err)
+	server.Cfg.DrmCfg = drmCfg
+	const drmName = "EZDRM-1-key-cbcs-test"
+	opts := c2paseg.VerifyOptions{Roots: c2paSegRoots(t, server)}
+	eccpKey := kidToKey(kidFromString(""))
+
+	for _, drmOpt := range []string{"eccp_cbcs", "eccp_cenc", "drm_" + drmName} {
+		for _, chunkOpt := range []string{"", "chunkdur_0.5/"} {
+			for _, rep := range []string{"V300", "A48"} {
+				t.Run(drmOpt+"/"+chunkOpt+rep, func(t *testing.T) {
+					get := func(options, file string) []byte {
+						status, body := c2paGet(t, ts.URL+"/livesim2/"+options+chunkOpt+"testpic_2s/"+rep+"/"+file+"?nowMS=610000")
+						require.Equal(t, http.StatusOK, status, string(body))
+						return body
+					}
+					key := eccpKey[:]
+					if strings.HasPrefix(drmOpt, "drm_") {
+						keyData, err := drmCfg.Map[drmName].CPIXData.GetContentKey(map[string]string{"V300": "video", "A48": "audio"}[rep])
+						require.NoError(t, err)
+						key = keyData.Key
+					}
+
+					init := get("c2pa_seg/"+drmOpt+"/", "init.mp4")
+					_, err := c2paseg.Verify(init, opts)
+					require.NoError(t, err)
+					assert.Equal(t, get(drmOpt+"/", "init.mp4"), withoutC2PABox(t, init),
+						"the signed init is the encrypted one plus the manifest box")
+					initFile, err := mp4.DecodeFile(bytes.NewReader(init))
+					require.NoError(t, err)
+					decInfo, err := mp4.DecryptInit(initFile.Init)
+					require.NoError(t, err)
+
+					validator := c2paseg.StreamValidator{Options: opts}
+					for _, name := range []string{"299.m4s", "300.m4s"} {
+						seg := get("c2pa_seg/"+drmOpt+"/", name)
+						m, err := validator.Validate(seg)
+						require.NoError(t, err, name)
+						assert.Equal(t, "/livesim2/c2pa_seg/"+drmOpt+"/"+chunkOpt+"testpic_2s", m.Segment.StreamID)
+						assert.Equal(t, get(drmOpt+"/", name), withoutC2PABox(t, seg),
+							"the signed segment is the encrypted one plus the manifest box")
+
+						clearSamples := c2paSegSamples(t, get("", name), nil, nil)
+						assert.NotEqual(t, clearSamples, c2paSegSamples(t, seg, nil, nil), "the samples are encrypted")
+						assert.Equal(t, clearSamples, c2paSegSamples(t, seg, &decInfo, key), "the samples after decryption")
+					}
+				})
+			}
+		}
+	}
+}
+
+// c2paSegSamples returns the mdat payloads of a media segment, decrypted if decInfo is set.
+func c2paSegSamples(t *testing.T, data []byte, decInfo *mp4.DecryptInfo, key []byte) []byte {
+	t.Helper()
+	f, err := mp4.DecodeFile(bytes.NewReader(data))
+	require.NoError(t, err)
+	require.Len(t, f.Segments, 1)
+	if decInfo != nil {
+		require.NoError(t, mp4.DecryptSegment(f.Segments[0], *decInfo, key))
+	}
+	var samples []byte
+	for _, frag := range f.Segments[0].Fragments {
+		samples = append(samples, frag.Mdat.Data...)
+	}
+	return samples
+}
+
+// TestC2PASegPreEncrypted checks that c2pa_seg signs the segments of a pre-encrypted asset. The first
+// loop of an ECCP stream, whose segments are the VoD segments encrypted, serves as the asset.
+func TestC2PASegPreEncrypted(t *testing.T) {
+	source, _ := c2paTestServer(t)
+	vodRoot := t.TempDir()
+	assetDir := filepath.Join(vodRoot, "encrypted")
+	write := func(name string, data []byte) {
+		path := filepath.Join(assetDir, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, data, 0o644))
+	}
+	mpd, err := os.ReadFile("testdata/assets/testpic_2s/Manifest.mpd")
+	require.NoError(t, err)
+	write("Manifest.mpd", mpd)
+	for _, rep := range []string{"V300", "A48"} {
+		base := source.URL + "/livesim2/eccp_cbcs/testpic_2s/" + rep
+		status, init := c2paGet(t, base+"/init.mp4?nowMS=9000")
+		require.Equal(t, http.StatusOK, status)
+		write(rep+"/init.mp4", init)
+		for nr := range 4 {
+			status, seg := c2paGet(t, fmt.Sprintf("%s/%d.m4s?nowMS=9000", base, nr))
+			require.Equal(t, http.StatusOK, status)
+			write(fmt.Sprintf("%s/%d.m4s", rep, nr+1), seg)
+		}
+	}
+
+	server, err := SetupServer(t.Context(), &ServerConfig{VodRoot: vodRoot, LogFormat: logging.LogDiscard, C2PA: true})
+	require.NoError(t, err)
+	ts := httptest.NewServer(server.Router)
+	defer ts.Close()
+	a, ok := server.assetMgr.findAsset("encrypted")
+	require.True(t, ok)
+	opts := c2paseg.VerifyOptions{Roots: c2paSegRoots(t, server)}
+
+	status, _ := c2paGet(t, ts.URL+"/livesim2/c2pa_seg/encrypted/Manifest.mpd?nowMS=610000")
+	assert.Equal(t, http.StatusOK, status)
+	for _, rep := range []string{"V300", "A48"} {
+		require.True(t, a.Reps[rep].PreEncrypted, rep)
+		for _, name := range []string{"init.mp4", "300.m4s"} {
+			path := "encrypted/" + rep + "/" + name
+			status, plain := c2paGet(t, ts.URL+"/livesim2/"+path+"?nowMS=610000")
+			require.Equal(t, http.StatusOK, status, path)
+			status, signed := c2paGet(t, ts.URL+"/livesim2/c2pa_seg/"+path+"?nowMS=610000")
+			require.Equal(t, http.StatusOK, status, path)
+			_, err := c2paseg.Verify(signed, opts)
+			require.NoError(t, err, path)
+			assert.Equal(t, plain, withoutC2PABox(t, signed), "%s: the signed one is the plain one plus the manifest box", path)
 		}
 	}
 }
