@@ -717,7 +717,7 @@ func splitPeriod(mpd *m.MPD, a *asset, cfg *ResponseConfig, wTimes wrapTimes) er
 	}
 	periodDur := 3600 / *cfg.PeriodsPerHour
 	if periodDur*1000%a.SegmentDurMS != 0 {
-		return fmt.Errorf("period duration %ds not a multiple of segment duration %dms", periodDur, a.SegmentDurMS)
+		return fmt.Errorf("%w: %ds and %dms", errPeriodDuration, periodDur, a.SegmentDurMS)
 	}
 
 	startPeriodNr := wTimes.startTimeMS / (periodDur * 1000)

@@ -153,7 +153,8 @@ func (s *Server) livesimHandlerFunc(w http.ResponseWriter, r *http.Request) {
 		err := writeLiveMPD(log, w, cfg, s.Cfg.DrmCfg, a, mpdName, nowMS)
 		if err != nil {
 			if errors.Is(err, errCC608AlreadyCaptioned) || errors.Is(err, errCC608Unsupported) ||
-				errors.Is(err, errC2PAUnavailable) || errors.Is(err, errCannotEncrypt) {
+				errors.Is(err, errC2PAUnavailable) || errors.Is(err, errCannotEncrypt) ||
+				errors.Is(err, errPeriodDuration) {
 				log.Info("liveMPD rejected", "err", err)
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
