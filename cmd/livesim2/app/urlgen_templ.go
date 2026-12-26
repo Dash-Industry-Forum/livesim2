@@ -956,7 +956,7 @@ func urlgenPage(d urlGenData) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		if d.C2PAAvailable {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 95, "<details><summary>C2PA signing (experimental)...</summary> <label for=\"c2pa\">Sign the live stream with C2PA. Not with encryption or partial segments (ssras). VSI is also not for chunked low-latency delivery, generated time subtitles or in-band parameter sets. With chunks, a per-segment manifest comes after the segment's last mdat (experimental). ")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 95, "<details><summary>C2PA signing (experimental)...</summary> <label for=\"c2pa\">Sign the live stream with C2PA. Not with partial segments (ssras). VSI is also not for encryption, chunked low-latency delivery, generated time subtitles or in-band parameter sets. With chunks, a per-segment manifest comes after the segment's last mdat (experimental). ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

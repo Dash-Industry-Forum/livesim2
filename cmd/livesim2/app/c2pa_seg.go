@@ -31,13 +31,17 @@ import (
 
 // C2PA per-segment manifests (c2pa_seg option). Experimental.
 //
-// With c2pa_seg, livesim2 signs each clear audio and video init and media segment with its
+// With c2pa_seg, livesim2 signs each audio and video init and media segment with its
 // own C2PA Manifest Box, by the per-segment method of C2PA 2.5, 15.4 (pkg/c2paseg). A media
 // segment's manifest has a c2pa.hash.bmff.v3 hash of the segment and a c2pa.livevideo.segment
 // assertion whose previousManifestId names the manifest of the segment before it. The
 // manifest IDs are derived from a secret, the stream, the representation and the segment
 // number, so each segment is signed on request, in any order and on any server instance,
 // without state. The secret comes from the c2paseed option, or is random at startup.
+//
+// Encrypted segments, whether livesim2 encrypts them or the asset is pre-encrypted, are signed
+// as they are sent. The hash is then of the encrypted samples, so a player can check a segment
+// before it decrypts it, and without the key.
 //
 // The claim-signing certificates are issued at startup by the test CA (c2paTestCA), one for
 // each algorithm of c2paalg_, unless c2pacert and c2pakey give a key of that algorithm.
@@ -48,9 +52,6 @@ var c2paSegAlgs = []string{"ed25519", "es256", "ps256"}
 // c2paSegDigitalSourceType is the digitalSourceType of the c2pa.created action of the media
 // segments. livesim2 can't know how a source was made, and its test content is generated.
 const c2paSegDigitalSourceType = "http://cv.iptc.org/newscodes/digitalsourcetype/algorithmicMedia"
-
-// errC2PASegEncrypted is returned when c2pa_seg is requested for pre-encrypted content.
-var errC2PASegEncrypted = errors.New("c2pa_seg: encrypted representations are not signed")
 
 // errC2PASegIngest is returned when c2pa_seg is requested for CMAF ingest.
 var errC2PASegIngest = errors.New("c2pa_seg cannot be combined with CMAF ingest")
@@ -170,27 +171,17 @@ func c2paStreamID(cfg *ResponseConfig, a *asset) string {
 
 // verifyC2PASegConfig rejects options c2pa_seg can't be combined with yet.
 func verifyC2PASegConfig(cfg *ResponseConfig) error {
-	switch {
-	case cfg.SSRFlag:
+	if cfg.SSRFlag {
 		// Each Partial Segment is a response of its own, and none can carry the segment's box.
 		return errors.New("c2pa_seg cannot be combined with ssras")
-	case cfg.DRM != "":
-		// Encrypted content is out of scope.
-		return errors.New("c2pa_seg cannot be combined with drm or eccp")
 	}
 	return nil
 }
 
 // c2paSegSigns reports whether c2pa_seg signs the segments of rep in this request: those of
-// clear audio and video representations. It refuses pre-encrypted representations.
-func c2paSegSigns(cfg *ResponseConfig, rep *RepData) (bool, error) {
-	if cfg.c2paStream == nil || (rep.ContentType != "audio" && rep.ContentType != "video") {
-		return false, nil
-	}
-	if rep.PreEncrypted {
-		return false, errC2PASegEncrypted
-	}
-	return true, nil
+// audio and video representations.
+func c2paSegSigns(cfg *ResponseConfig, rep *RepData) bool {
+	return cfg.c2paStream != nil && (rep.ContentType == "audio" || rep.ContentType == "video")
 }
 
 // signC2PASegInit signs the init segment of rep.

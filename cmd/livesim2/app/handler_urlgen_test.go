@@ -484,6 +484,8 @@ func TestCreateURLC2PA(t *testing.T) {
 		{desc: "seg with inbandps and time subtitles",
 			params:    map[string]string{"c2pa": "seg", "inbandps": "on", "timesubswvtt": "en"},
 			wantInURL: "/c2pa_seg/testpic_2s/Manifest.mpd"},
+		{desc: "seg with ECCP", params: map[string]string{"c2pa": "seg", "drm": "eccp-cbcs"},
+			wantInURL: "/c2pa_seg/testpic_2s/Manifest.mpd"},
 		{desc: "vsi ignores the algorithm", params: map[string]string{"c2pa": "vsi", "c2paalg": "es256"},
 			wantInURL: "/livesim2/c2pa_vsi/testpic_2s/Manifest.mpd"},
 		{desc: "seg with unknown algorithm", params: map[string]string{"c2pa": "seg", "c2paalg": "mldsa44"},
