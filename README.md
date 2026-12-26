@@ -997,9 +997,11 @@ after their headers are sent, so they have none.
 - With chunked low-latency delivery (`chunkdur_`), each chunk is sent as soon as it is ready, and
   the manifest box comes after the segment's last `mdat`, where no hashed box follows it. This
   placement is an experiment: C2PA 2.5 puts the box before the first `mdat`, and CMAF has no place
-  for a box after the last fragment of a segment (see
-  [c2pa-org/specifications#134](https://github.com/c2pa-org/specifications/issues/134)). The
-  pinned c2patool of the reference setup accepts it.
+  for a box after the last fragment of a segment. The change is proposed to the C2PA working group
+  in [c2pa-org/specs-core#2779](https://github.com/c2pa-org/specs-core/issues/2779), which only C2PA
+  members can read; there is a
+  [public summary](https://github.com/c2pa-org/specifications/issues/134#issuecomment-7675454790).
+  The pinned c2patool of the reference setup accepts the placement.
 - `c2pa_seg` cannot be combined with encryption (`drm_`, `eccp_`), partial segments (`ssras_`) or
   CMAF ingest yet.
 

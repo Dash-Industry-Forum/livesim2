@@ -21,7 +21,7 @@ import (
 // box when the last one is: nothing waits for the signature but the box itself.
 //
 // This placement is experimental. C2PA 2.5, A.5.2 puts the box before the first mdat, and CMAF
-// has no place for a box after the last fragment of a segment. c2pa-org/specifications#134
+// has no place for a box after the last fragment of a segment. c2pa-org/specs-core#2779
 // proposes the change.
 type SegmentSigner struct {
 	s          *Stream
