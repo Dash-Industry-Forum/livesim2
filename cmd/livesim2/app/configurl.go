@@ -550,6 +550,9 @@ func verifyAndFillConfig(cfg *ResponseConfig, nowMS int) error {
 			cfg.TimeShiftBufferDepthS = new(sgaiMaxTimeShiftBufferDepthS)
 		}
 	}
+	if n := cfg.PeriodsPerHour; n != nil && (*n < 1 || *n > 3600) {
+		return fmt.Errorf("periods must be between 1 and 3600 per hour, but is %d", *n)
+	}
 	if cfg.ContMultiPeriodFlag && cfg.PeriodsPerHour == nil {
 		return fmt.Errorf("period continuity set, but not multiple periods per hour")
 	}

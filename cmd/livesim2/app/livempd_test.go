@@ -1214,7 +1214,7 @@ func TestMultiPeriod(t *testing.T) {
 			nowMS:            1001_000,
 			nrPeriodsPerHour: 60,
 			mpdStlType:       "$Number$",
-			wantedErr:        "splitPeriods: period duration 60s not a multiple of segment duration 8000ms",
+			wantedErr:        "splitPeriods: period duration is not a multiple of the segment duration: 60s and 8000ms",
 		},
 		{
 			desc:                          "2-min periods with 8s segments",

@@ -17,6 +17,9 @@ var (
 	// errCannotEncrypt is returned when drm or eccp is requested for a video or audio
 	// track that livesim2 cannot encrypt. It maps to HTTP 400.
 	errCannotEncrypt = errors.New("drm: track cannot be encrypted")
+	// errPeriodDuration is returned when the Periods of periods_ would start inside segments
+	// of the asset. It maps to HTTP 400.
+	errPeriodDuration = errors.New("period duration is not a multiple of the segment duration")
 )
 
 type errTooEarly struct {

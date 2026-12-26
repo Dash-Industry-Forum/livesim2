@@ -144,6 +144,37 @@ func TestParamToMPD(t *testing.T) {
 			},
 		},
 		{
+			desc:             "60s Periods with 8s segments",
+			mpd:              "testpic_8s/Manifest.mpd",
+			params:           "periods_60/",
+			wantedStatusCode: http.StatusBadRequest,
+		},
+		{
+			desc:             "120s Periods with 8s segments",
+			mpd:              "testpic_8s/Manifest.mpd",
+			params:           "periods_30/",
+			wantedStatusCode: http.StatusOK,
+			wantedInMPD:      []string{`<Period id="P`},
+		},
+		{
+			desc:             "no Periods per hour",
+			mpd:              "testpic_2s/Manifest.mpd",
+			params:           "periods_0/",
+			wantedStatusCode: http.StatusBadRequest,
+		},
+		{
+			desc:             "negative number of Periods per hour",
+			mpd:              "testpic_2s/Manifest.mpd",
+			params:           "periods_-1/",
+			wantedStatusCode: http.StatusBadRequest,
+		},
+		{
+			desc:             "Periods shorter than 1s",
+			mpd:              "testpic_2s/Manifest.mpd",
+			params:           "periods_3601/",
+			wantedStatusCode: http.StatusBadRequest,
+		},
+		{
 			desc:             "annexI without url query",
 			mpd:              "testpic_2s/Manifest.mpd",
 			params:           "annexI_a=1,b=3,a=3/",
