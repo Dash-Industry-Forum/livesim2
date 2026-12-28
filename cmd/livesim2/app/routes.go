@@ -10,9 +10,6 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
-
-	"github.com/Dash-Industry-Forum/livesim2/pkg/logging"
-	"github.com/go-chi/chi/v5/middleware"
 )
 
 // redirect returns an HTTP redirect with "from" replaced by "to" in URL.
@@ -42,10 +39,6 @@ func createReversePlayerProxy(prefix, playerURL string) http.Handler {
 
 // Routes defines dispatches for all routes.
 func (s *Server) Routes(ctx context.Context) error {
-	for _, route := range logging.LogRoutes {
-		s.Router.MethodFunc(route.Method, route.Path, route.Handler)
-	}
-	s.Router.Mount("/debug", middleware.Profiler())
 	s.Router.MethodFunc("GET", "/healthz", s.healthzHandlerFunc)
 	s.Router.MethodFunc("GET", "/favicon.ico", s.favIconFunc)
 	s.Router.MethodFunc("GET", "/config", s.configHandlerFunc)

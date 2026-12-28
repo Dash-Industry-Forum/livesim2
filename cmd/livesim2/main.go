@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -69,6 +70,21 @@ func run() (exitCode int) {
 			fmt.Print(prErr)
 		}
 		return 1
+	}
+
+	if cfg.AdminAddr != "" {
+		ln, err := net.Listen("tcp", cfg.AdminAddr)
+		if err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "Error listening on adminaddr: %s\n", err.Error())
+			return 1
+		}
+		slog.Default().Info("admin endpoints", "address", ln.Addr().String())
+		go func() {
+			err := http.Serve(ln, app.AdminHandler())
+			if err != nil && err != http.ErrServerClosed {
+				slog.Default().Error("admin server", "err", err.Error())
+			}
+		}()
 	}
 
 	go func() {
