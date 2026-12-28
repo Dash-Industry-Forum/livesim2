@@ -38,22 +38,6 @@ channel CC1, and advertises it with a CEA-608 `Accessibility` descriptor. The va
 `<channel>-<lang>[-<mode>[-<modifier>]]` (only `CC1` is supported so far). It cannot be
 combined with encryption and is rejected for assets that already carry captions.
 
-With `/inbandps_1`, AVC and HEVC video carries its parameter sets in-band: `avc1` and `hvc1` are
-signaled as `avc3` and `hev1` in the MPD and the init segment, and the SPS and PPS (plus VPS for
-HEVC) of the init segment are added in front of the slices of each IDR or IRAP picture that lacks
-them. Since all MPDs of an asset share its Representations, this replaces separate avc3 copies of the
-content. It works with encryption, but not with pre-encrypted assets or `c2pa_vsi`.
-
-With `/prft_1`, a `ProducerReferenceTimeBox` (`prft`) is written in front of each media segment, or of
-each chunk with `chunkdur_`. livesim2 acts as a live encoder that a frame enters at its time on the live
-timeline. The box gives that UTC time for the first presented frame, together with the media time of the
-frame (`flags` 0, encoder input), so that a client can calculate the latency. The segment or chunk itself
-is available when its last frame has entered, so one segment or chunk duration later (less `ato_` for
-complete segments and for Partial Segments). The times are calculated and not read from the clock, so a
-segment is the same every time it is requested. The MPD signals the boxes with
-`ProducerReferenceTime@inband="true"` and `@type="encoder"`. [CMAF ingest](#cmaf-ingest-support) sends them
-by default.
-
 `<lang>` is a three-letter ISO 639-2 code, since it ends up in the SCTE 214-1 descriptor
 value — `<Accessibility schemeIdUri="urn:scte:dash:cc:cea-608:2015" value="CC1=eng"/>` —
 whose scheme is defined in those terms. That is a different language form from DASH's
@@ -113,6 +97,22 @@ so each caption appears ~0.5 s into the second its clock names and remains up in
 one. Use `-pop` for frame-accurate timing, `-pop-sc` to test a player against pop-on
 captions that are decodable segment by segment. `-sc` applies to pop-on only; paint-on and
 roll-up are self-contained by construction.
+
+With `/inbandps_1`, AVC and HEVC video carries its parameter sets in-band: `avc1` and `hvc1` are
+signaled as `avc3` and `hev1` in the MPD and the init segment, and the SPS and PPS (plus VPS for
+HEVC) of the init segment are added in front of the slices of each IDR or IRAP picture that lacks
+them. Since all MPDs of an asset share its Representations, this replaces separate avc3 copies of the
+content. It works with encryption, but not with pre-encrypted assets or `c2pa_vsi`.
+
+With `/prft_1`, a `ProducerReferenceTimeBox` (`prft`) is written in front of each media segment, or of
+each chunk with `chunkdur_`. livesim2 acts as a live encoder that a frame enters at its time on the live
+timeline. The box gives that UTC time for the first presented frame, together with the media time of the
+frame (`flags` 0, encoder input), so that a client can calculate the latency. The segment or chunk itself
+is available when its last frame has entered, so one segment or chunk duration later (less `ato_` for
+complete segments and for Partial Segments). The times are calculated and not read from the clock, so a
+segment is the same every time it is requested. The MPD signals the boxes with
+`ProducerReferenceTime@inband="true"` and `@type="encoder"`. [CMAF ingest](#cmaf-ingest-support) sends them
+by default.
 
 Unlike [livesim1][1], which is written in Python, `livesim2` is written in Go and designed to handle
 content in a more flexible and versatile way. It is intended to be very easy to install and deploy locally
