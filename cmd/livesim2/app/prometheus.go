@@ -24,6 +24,13 @@ const (
 	otherLatencyName   = "other_request_duration_milliseconds"
 )
 
+// Types of requests, as returned by requestType.
+const (
+	reqTypeMPD     = "mpd"
+	reqTypeSegment = "segment"
+	reqTypeOther   = "other"
+)
+
 // prometheusMiddleware provides a handler that exposes prometheus metrics for various requests
 type prometheusMiddleware struct {
 	segmentReqs    *prometheus.CounterVec
@@ -32,6 +39,7 @@ type prometheusMiddleware struct {
 	mpdLatency     *prometheus.HistogramVec
 	otherReqs      *prometheus.CounterVec
 	otherLatency   *prometheus.HistogramVec
+	usage          *usageMetrics
 }
 
 func init() {
@@ -47,6 +55,7 @@ func init() {
 		"Number other requests processed, partitioned by status code.", "livesim2")
 	prometheusMW.otherLatency = newHistogram(otherLatencyName,
 		"Other response latency.", "livesim2", defaultBuckets)
+	prometheusMW.usage = newUsageMetrics("livesim2")
 }
 
 // NewPrometheusMiddleware returns a new prometheus Middleware handler.
@@ -59,19 +68,17 @@ func (mw prometheusMiddleware) handler(next http.Handler) http.Handler {
 		path := r.URL.Path
 		start := time.Now()
 		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		r, usage := withRequestUsage(r)
 		next.ServeHTTP(ww, r)
 		status := strconv.Itoa(ww.Status())
 		latencyMS := float64(time.Since(start).Nanoseconds()) * 1e-6
-		dotIdx := strings.LastIndex(path, ".")
-		ext := ""
-		if dotIdx >= 0 {
-			ext = strings.ToLower(path[dotIdx:])
-		}
-		switch ext {
-		case ".mpd":
+		reqType := requestType(path)
+		mw.usage.record(r, path, reqType, ww.Status(), usage)
+		switch reqType {
+		case reqTypeMPD:
 			mw.mpdReqs.WithLabelValues(status).Inc()
 			mw.mpdLatency.WithLabelValues(status).Observe(latencyMS)
-		case ".cmfv", ".cmfa", ".cmft", ".mp4", ".m4s", ".m4a", ".m4t", ".m4v", ".jpg":
+		case reqTypeSegment:
 			mw.segmentReqs.WithLabelValues(status).Inc()
 			mw.segmentLatency.WithLabelValues(status).Observe(latencyMS)
 		default:
@@ -80,6 +87,22 @@ func (mw prometheusMiddleware) handler(next http.Handler) http.Handler {
 		}
 	}
 	return http.HandlerFunc(fn)
+}
+
+// requestType returns the type of a request, which depends on the extension of its path.
+func requestType(path string) string {
+	dotIdx := strings.LastIndex(path, ".")
+	if dotIdx < 0 {
+		return reqTypeOther
+	}
+	switch strings.ToLower(path[dotIdx:]) {
+	case ".mpd":
+		return reqTypeMPD
+	case ".cmfv", ".cmfa", ".cmft", ".mp4", ".m4s", ".m4a", ".m4t", ".m4v", ".jpg":
+		return reqTypeSegment
+	default:
+		return reqTypeOther
+	}
 }
 
 func newCounter(counterName, help, serviceName string) *prometheus.CounterVec {
