@@ -10,6 +10,12 @@ repos:
         # *.templ is part of the commit (matches the CI check in go.yml).
         files: '(\.templ|_templ\.go)$'
         pass_filenames: false
+      - id: check-changelog
+        name: check changelog entries
+        entry: scripts/check-changelog.sh
+        language: script
+        files: ^(CHANGELOG\.md|changelog\.d/)
+        pass_filenames: false
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.3.0
     hooks:

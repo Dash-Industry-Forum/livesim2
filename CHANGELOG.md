@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Nothing yet
+Changes since the latest release are listed in [changelog.d](changelog.d/).
 
 ## [1.16.0] - 2026-12-28
 

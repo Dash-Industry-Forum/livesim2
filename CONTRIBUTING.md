@@ -110,22 +110,22 @@ for example
 
 ## Changelog
 
-Each change that users will notice adds an entry to the `[Unreleased]` section of
-[CHANGELOG.md](CHANGELOG.md), under one of the [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
-headings such as Added, Changed, Fixed and Removed. Keep each entry to one or two lines that say what
-changed for users and name the affected option, API or tool. Changes that users don't notice, such as
-tests, CI and refactoring, need no entry.
+For each change that users will notice, add a file to [changelog.d](changelog.d/) instead of editing
+[CHANGELOG.md](CHANGELOG.md), as described in [changelog.d/README.md](changelog.d/README.md). Keep each
+entry to one or two lines that say what changed for users and name the affected option, API or tool.
+Changes that users don't notice, such as tests, CI and refactoring, need no entry. The entries move
+into CHANGELOG.md when a version is released.
 
 ## Releases
 
 The version is not in the code: `internal.Version()` reads what Go embeds from the git tag and commit.
 Maintainers release version X.Y.Z like this:
 
-1. On a branch `release/vX.Y.Z`, change only CHANGELOG.md, in a commit `chore(release): vX.Y.Z`:
-   - move the `[Unreleased]` entries to a new section `## [X.Y.Z] - YYYY-MM-DD`;
-   - reset `[Unreleased]` to "- Nothing yet";
-   - update the compare links at the end: `[Unreleased]` compares from `vX.Y.Z`, and `[X.Y.Z]` is new.
+1. On a branch `release/vX.Y.Z`, move the changelog entries of `changelog.d` into CHANGELOG.md, as
+   described in [changelog.d/README.md](changelog.d/README.md#at-a-release), in a commit
+   `chore(release): vX.Y.Z` that changes nothing else.
 2. Open a pull request and merge it. Other changes that the release needs go in pull requests of their
    own before it.
 3. Tag the merge commit and push the tag, `git tag vX.Y.Z && git push origin vX.Y.Z`. That builds and
-   publishes the Docker image, whose `/version` then reports `vX.Y.Z`.
+   publishes the Docker image, whose `/version` then reports `vX.Y.Z`. If entries are left in `changelog.d`,
+   no image is built.
