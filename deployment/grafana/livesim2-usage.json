@@ -1,0 +1,957 @@
+{
+  "title": "livesim2 usage",
+  "uid": "livesim2-usage",
+  "description": "Clients, URL options and page views of a livesim2 server. See Usage metrics in the livesim2 README.",
+  "tags": [
+    "livesim2"
+  ],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "5m",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [],
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "prometheus",
+        "refresh": 1,
+        "current": {},
+        "options": []
+      },
+      {
+        "name": "instance",
+        "label": "Server",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(stream_clients_today, instance)",
+          "refId": "instance"
+        },
+        "definition": "label_values(stream_clients_today, instance)",
+        "refresh": 2,
+        "sort": 1,
+        "current": {},
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Clients today",
+      "description": "Client addresses that have got a stream since midnight UTC.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "max(stream_clients_today{instance=\"$instance\"})",
+          "instant": true,
+          "range": false,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 0,
+          "noValue": "0",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "SGAI demo page views",
+      "description": "In the selected time range.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(page_views_total{instance=\"$instance\",page=\"/sgai/demo/\"}[$__range]))",
+          "instant": true,
+          "range": false,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 0,
+          "noValue": "0",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Steering status page views",
+      "description": "In the selected time range.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(page_views_total{instance=\"$instance\",page=\"/steering/session_status\"}[$__range]))",
+          "instant": true,
+          "range": false,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 0,
+          "noValue": "0",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "C2PA demo page views",
+      "description": "In the selected time range.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(page_views_total{instance=\"$instance\",page=\"/c2pa/demo/\"}[$__range]))",
+          "instant": true,
+          "range": false,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 0,
+          "noValue": "0",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Clients per day",
+      "description": "Client addresses that got a stream, by UTC day. The last day is still counting. A restart of livesim2 starts the count of that day again.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 12
+      },
+      "targets": [
+        {
+          "expr": "max(max_over_time(stream_clients_today{instance=\"$instance\"}[1d] offset -1d))",
+          "legendFormat": "Clients",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 100,
+            "barWidthFactor": 0.6,
+            "barAlignment": 0,
+            "pointSize": 8,
+            "showPoints": "never",
+            "axisSoftMin": 0,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "1d"
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Clients per day by feature",
+      "description": "Client addresses that got a stream with the URL option sgai_, steer_, c2pa_vsi or c2pa_seg, by UTC day.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 12
+      },
+      "targets": [
+        {
+          "expr": "max(max_over_time(url_option_clients_today{instance=\"$instance\",option=\"sgai\"}[1d] offset -1d)) or 0 * max(max_over_time(stream_clients_today{instance=\"$instance\"}[1d] offset -1d))",
+          "legendFormat": "SGAI",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "expr": "max(max_over_time(url_option_clients_today{instance=\"$instance\",option=\"steer\"}[1d] offset -1d)) or 0 * max(max_over_time(stream_clients_today{instance=\"$instance\"}[1d] offset -1d))",
+          "legendFormat": "Content steering",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "expr": "max(max_over_time(url_option_clients_today{instance=\"$instance\",option=\"c2pa_vsi\"}[1d] offset -1d)) or 0 * max(max_over_time(stream_clients_today{instance=\"$instance\"}[1d] offset -1d))",
+          "legendFormat": "C2PA VSI",
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "expr": "max(max_over_time(url_option_clients_today{instance=\"$instance\",option=\"c2pa_seg\"}[1d] offset -1d)) or 0 * max(max_over_time(stream_clients_today{instance=\"$instance\"}[1d] offset -1d))",
+          "legendFormat": "C2PA per segment",
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "barWidthFactor": 0.6,
+            "barAlignment": 0,
+            "pointSize": 8,
+            "showPoints": "always",
+            "axisSoftMin": 0,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "SGAI"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Content steering"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "C2PA VSI"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "C2PA per segment"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "1d"
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Page views per day",
+      "description": "By UTC day. Views by crawlers are included.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 12
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(page_views_total{instance=\"$instance\",page=\"/sgai/demo/\"}[1d] offset -1d))",
+          "legendFormat": "SGAI demo",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "expr": "sum(increase(page_views_total{instance=\"$instance\",page=\"/steering/session_status\"}[1d] offset -1d))",
+          "legendFormat": "Steering status",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "expr": "sum(increase(page_views_total{instance=\"$instance\",page=\"/c2pa/demo/\"}[1d] offset -1d))",
+          "legendFormat": "C2PA demo",
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "expr": "sum(increase(page_views_total{instance=\"$instance\",page=\"/sgai/session_status\"}[1d] offset -1d))",
+          "legendFormat": "SGAI status",
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "expr": "sum(increase(page_views_total{instance=\"$instance\",page=\"/urlgen/\"}[1d] offset -1d))",
+          "legendFormat": "URL generator",
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "barWidthFactor": 0.6,
+            "barAlignment": 0,
+            "pointSize": 8,
+            "showPoints": "always",
+            "axisSoftMin": 0,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "SGAI demo"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Steering status"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "C2PA demo"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "SGAI status"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "URL generator"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "1d"
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Requests by result",
+      "description": "All requests to the server.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 12
+      },
+      "targets": [
+        {
+          "expr": "(sum(rate(mpd_requests_total{instance=\"$instance\",code=~\"2..\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"})) + (sum(rate(segment_requests_total{instance=\"$instance\",code=~\"2..\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"})) + (sum(rate(other_requests_total{instance=\"$instance\",code=~\"2..\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"}))",
+          "legendFormat": "Served (2xx)",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "expr": "(sum(rate(mpd_requests_total{instance=\"$instance\",code=~\"429\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"})) + (sum(rate(segment_requests_total{instance=\"$instance\",code=~\"429\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"})) + (sum(rate(other_requests_total{instance=\"$instance\",code=~\"429\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"}))",
+          "legendFormat": "Rate limited (429)",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "expr": "(sum(rate(mpd_requests_total{instance=\"$instance\",code=~\"3..\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"})) + (sum(rate(segment_requests_total{instance=\"$instance\",code=~\"3..\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"})) + (sum(rate(other_requests_total{instance=\"$instance\",code=~\"3..\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"}))",
+          "legendFormat": "Redirected (3xx)",
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "expr": "(sum(rate(mpd_requests_total{instance=\"$instance\",code=~\"4[013-9].|42[0-8]\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"})) + (sum(rate(segment_requests_total{instance=\"$instance\",code=~\"4[013-9].|42[0-8]\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"})) + (sum(rate(other_requests_total{instance=\"$instance\",code=~\"4[013-9].|42[0-8]\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"}))",
+          "legendFormat": "Other 4xx",
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "expr": "(sum(rate(mpd_requests_total{instance=\"$instance\",code=~\"5..\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"})) + (sum(rate(segment_requests_total{instance=\"$instance\",code=~\"5..\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"})) + (sum(rate(other_requests_total{instance=\"$instance\",code=~\"5..\"}[$__rate_interval])) or 0 * sum({__name__=~\"(mpd|segment|other)_requests_total\",instance=\"$instance\"}))",
+          "legendFormat": "Server errors (5xx)",
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "barWidthFactor": 0.6,
+            "barAlignment": 0,
+            "pointSize": 8,
+            "showPoints": "never",
+            "axisSoftMin": 0,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Served (2xx)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Rate limited (429)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Redirected (3xx)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Other 4xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Server errors (5xx)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "1h"
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "URL options",
+      "description": "Client addresses and successful stream requests by URL option, in the selected time range. A stream with several options counts for each of them; none is a stream without options.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 14
+      },
+      "targets": [
+        {
+          "expr": "max by (option) (max_over_time(url_option_clients_today{instance=\"$instance\"}[$__range:5m]))",
+          "instant": true,
+          "range": false,
+          "format": "table",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "expr": "max by (option) (url_option_clients_today{instance=\"$instance\"})",
+          "instant": true,
+          "range": false,
+          "format": "table",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "expr": "sum by (option) (increase(url_option_requests_total{instance=\"$instance\"}[$__range:5m]))",
+          "instant": true,
+          "range": false,
+          "format": "table",
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "option",
+            "mode": "outer"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Time 1": true,
+              "Time 2": true,
+              "Time 3": true
+            },
+            "indexByName": {
+              "option": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3
+            },
+            "renameByName": {
+              "option": "URL option",
+              "Value #A": "Clients, busiest day",
+              "Value #B": "Clients today",
+              "Value #C": "Requests"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 0,
+          "noValue": "0",
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "URL option"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 220
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Clients, busiest day",
+            "desc": true
+          }
+        ]
+      }
+    }
+  ]
+}

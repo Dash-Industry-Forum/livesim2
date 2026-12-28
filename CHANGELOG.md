@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   expiration InbandEventStream (not with `periods_`), and `@qualityRanking` in Adaptation Sets with several Representations.
 - URL option `prft_1` writes a `ProducerReferenceTimeBox` (`prft`) in front of each media segment or chunk, with the
   encoder input time of its first frame, and signals it in the MPD. CMAF ingest sends the boxes by default (#442)
+- Usage metrics at `/metrics`: clients per day and requests by URL option, and page views, with a Grafana dashboard in
+  `deployment/grafana/`.
 - Experimental C2PA per-segment manifests: URL options `c2pa_seg` and `c2paalg_` (Ed25519, ES256, PS256), server option
   `--c2paseed`, test CA at `/c2pa/testca.pem`. Works with `chunkdur_` (manifest box last) and for encrypted streams.
 - `--c2pademodir` serves a C2PA demo page at `/c2pa/demo/` (source in `web/c2pa-demo/`): one live stream signed with

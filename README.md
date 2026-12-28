@@ -1373,6 +1373,28 @@ More information can be found in the [deployment/README.md](deployment/README.md
 To get information about the available assets and other information
 access the server's root URL.
 
+### Usage metrics
+
+Besides the number and duration of requests by status code, `/metrics` tells how the server is used:
+
+| Metric | Labels | Value |
+|--------|--------|-------|
+| `stream_clients_today` | | client addresses that have got a stream since midnight UTC |
+| `url_option_clients_today` | `option` | the same, for streams with a URL option |
+| `url_option_requests_total` | `option`, `type` | successful stream requests with a URL option |
+| `page_views_total` | `page` | loads of the start page, `/urlgen/`, the demo pages, the session status pages and a few others |
+
+* `option` is the name of an option, such as `sgai`, `steer` or `chunkdur`. The C2PA methods are `c2pa_vsi` and
+  `c2pa_seg`, and `none` is a stream without options. A stream with several options counts for each of them.
+* `type` is `mpd`, `segment` or `other`.
+* A client is an IP address, or the value of `X-Forwarded-For`, so people behind the same address count as one. livesim2
+  keeps only hashes of the addresses for these counts, and only until midnight UTC. A restart starts the count of the
+  day again.
+
+[livesim2-usage.json](deployment/grafana/livesim2-usage.json) is a Grafana dashboard with clients and page views per day.
+Import it and choose a Prometheus data source that scrapes `/metrics`. Prometheus keeps data for 15 days by default. Start
+it with, for example, `--storage.tsdb.retention.time=400d` to follow the usage for longer.
+
 ### Docker
 
 A `Dockerfile` is also provided. It builds a stand-alone livesim2 service.

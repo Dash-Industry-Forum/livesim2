@@ -117,6 +117,7 @@ func (s *Server) livesimHandlerFunc(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, msg, http.StatusNotFound)
 		return
 	}
+	reportURLOptions(r, cfg)
 	cfg.SetHost(s.Cfg.Host, r)
 	if cfg.C2PASeg {
 		stream, err := s.assetMgr.c2paSeg.stream(cfg, a)
