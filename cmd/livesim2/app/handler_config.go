@@ -9,9 +9,14 @@ import (
 	"net/http"
 )
 
-// configHandler returns the global config parameters.
+// configHandlerFunc returns the global config parameters. It is public, so it only tells that a
+// C2PA seed is set, not its value.
 func (s *Server) configHandlerFunc(w http.ResponseWriter, r *http.Request) {
-	body, err := json.MarshalIndent(s.Cfg, "", "  ")
+	cfg := *s.Cfg
+	if cfg.C2PASeed != "" {
+		cfg.C2PASeed = "(hidden)"
+	}
+	body, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}

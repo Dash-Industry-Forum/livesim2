@@ -15,8 +15,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	ttmpl "text/template"
-
-	_ "net/http/pprof"
 )
 
 type Server struct {

@@ -6,6 +6,7 @@ package app
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path"
 	"strings"
@@ -43,6 +44,9 @@ type ServerConfig struct {
 	ReqLimitLog string `json:"reqlimitlog"`
 	ReqLimitInt int    `json:"reqlimitint"` // in seconds
 	Port        int    `json:"port"`
+	// AdminAddr is the address (host:port) where AdminHandler is served over plain HTTP, such as
+	// localhost:8889. Empty means that it is not served.
+	AdminAddr   string `json:"adminaddr"`
 	LiveWindowS int    `json:"livewindowS"`
 	TimeoutS    int    `json:"timeoutS"`
 	MaxRequests int    `json:"maxrequests"`
@@ -133,6 +137,9 @@ func LoadConfig(args []string, cwd string) (*ServerConfig, error) {
 	// Path to one or more config files to load into koanf along with some config params.
 	cfgFile := f.String("cfg", "", "path to a JSON config file")
 	f.Int("port", k.Int("port"), "HTTP port")
+	f.String("adminaddr", k.String("adminaddr"),
+		"address (e.g. localhost:8889) that serves /debug/pprof and /loglevel over plain HTTP, without access control. "+
+			"Empty: not served")
 	lf := strings.Join(logging.LogFormats, ", ")
 	f.String("logformat", k.String("logformat"), fmt.Sprintf("log format [%s]", lf))
 	ll := strings.Join(logging.LogLevels, ", ")
@@ -198,6 +205,11 @@ func LoadConfig(args []string, cwd string) (*ServerConfig, error) {
 	err = checkTLSParams(k)
 	if err != nil {
 		return nil, err
+	}
+	if addr := k.String("adminaddr"); addr != "" {
+		if _, _, err := net.SplitHostPort(addr); err != nil {
+			return nil, fmt.Errorf("adminaddr: %w", err)
+		}
 	}
 	if !k.Bool("c2pa") && (k.String("c2pacert") != "" || k.String("c2pakey") != "") {
 		return nil, fmt.Errorf("c2pacert and c2pakey need the c2pa option")

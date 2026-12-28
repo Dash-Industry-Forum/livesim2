@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--c2paseed`, test CA at `/c2pa/testca.pem`. Works with `chunkdur_` (manifest box last) and for encrypted streams.
 - `--c2pademodir` serves a C2PA demo page at `/c2pa/demo/` (source in `web/c2pa-demo/`): one live stream signed with
   `c2pa_vsi` and `c2pa_seg`, checked segment by segment in two dash.js players. VSI segments get `Server-Timing` too.
+- `--adminaddr` (e.g. `localhost:8889`) serves the endpoints for the operator, `/debug/pprof/` and `/loglevel`.
 
 ### Changed
 
@@ -30,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `HEAD` request before every ad break. `/sgai/ads` still works.
 - `sgai_` ad requests carry the Annex I state of every break (`prta_<id>`, `apda_<id>`, `count_<id>`) instead of `prta`
   for one; the SGAI session status page and API show it. Beacons take only `sessionId`, `sid` and `break` from the query.
+- `/debug/pprof/` and `/loglevel` are no longer served on the public port, only at the address `--adminaddr`.
 - `sgai_` limits the `timeShiftBufferDepth` to 180 s (a larger `tsbd_` is reduced), so the MPD holds at most six breaks.
 - Go 1.27.5 or later is required (`go.mod`), for its security fixes in cgo, the go command, the compiler, the linker,
   `net/http`, `mime/multipart` and `encoding/json`.

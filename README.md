@@ -160,6 +160,7 @@ A complete list of parameters, and their access
 via the command line looks like:
 
 ```sh
+  --adminaddr string         address (e.g. localhost:8889) that serves /debug/pprof and /loglevel over plain HTTP, without access control. Empty: not served
   --c2pa                     Experimental: enable C2PA live media signing (the c2pa_vsi and c2pa_seg URL options). Signs every clear audio and video init segment at startup
   --c2pacert string          C2PA claim-signing certificate chain (PEM), with --c2pa. Default: a generated test certificate
   --c2pademodir string       directory with the C2PA demo page (e.g. web/c2pa-demo), served at /c2pa/demo/, with --c2pa. Empty: no demo page
@@ -233,6 +234,14 @@ and links to the Wiki page for more information.
 It is also possible to explore the file tree and play Vod assets by starting at
 
 * /vod/...
+
+Profiling (`/debug/pprof/`) and the log level (`/loglevel`) are not served on the public port, but
+only at the address `--adminaddr`, if it is set. That address has no access control, so bind it to
+`localhost` and use, for example, an SSH tunnel to reach it. With `--adminaddr localhost:8889`:
+
+    ssh -L 8889:localhost:8889 <server>
+    curl -F level=debug localhost:8889/loglevel
+    go tool pprof 'http://localhost:8889/debug/pprof/profile?seconds=30'
 
 Finally, any VoD MPD like `/vod/cfhd/stream.mpd` is available as a live stream by
 replacing `/vod/` with `livesim2` e.g. `/livesim2/cfhd/stream.mpd`.
