@@ -1,0 +1,32 @@
+name: Production check
+
+# Checks once an hour that https://livesim2.dashif.org serves live media and its demo pages. GitHub
+# mails a failure of a scheduled run to whoever last changed the schedule. dashcheck.yml checks the
+# MPDs and segments in depth every night.
+on:
+  schedule:
+    - cron: "43 * * * *"
+  # Allows you to run this workflow manually from the Actions tab
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/production-check.yml
+      - scripts/check-production.sh
+permissions:
+  contents: read
+concurrency:
+  group: production-check-${{ github.ref }}
+jobs:
+  check:
+    if: github.repository == 'Dash-Industry-Forum/livesim2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check livesim2.dashif.org
+        run: scripts/check-production.sh
