@@ -18,6 +18,10 @@ jobs:
         with:
           fetch-depth: 0
 
+      # No image is published for a tag on a commit whose changelog entries were not moved.
+      - name: Check changelog
+        run: scripts/check-changelog.sh "$GITHUB_REF_NAME"
+
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v4
         with:
