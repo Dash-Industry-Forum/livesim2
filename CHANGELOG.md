@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Nothing yet
+
+## [1.16.0] - 2026-12-28
+
 ### Added
 
 - `sgai_` setting `preroll=<dur>`: a preroll ad when a viewer joins (Annex G.23), with other breaks or alone,
@@ -53,8 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than the time-shift buffer; resent init segments are not added to the MPD again (#445).
 - `cmaf-ingest-receiver`: time shifts work for all chunks and for times since 1970, and sources that count fragments in
   `mfhd`, such as FFmpeg, get an MPD (#445).
-- `cmaf-ingest-receiver`: the times in `prft`, `emsg` and `sidx` boxes are changed like the media when a stream is
-  shifted or rescaled, and a `sidx` box without `styp` is no longer dropped (#448).
+- `cmaf-ingest-receiver`: the times in `prft`, `emsg` and `sidx` boxes, and the sizes in `sidx`, follow the media when a
+  stream is shifted or rescaled, and a `sidx` box without `styp` is no longer dropped (#448).
 - `cmaf-ingest-receiver`: answers 400 instead of 500 to boxes with size 0 or 1 (64-bit size) and to boxes that cannot be
   decoded.
 - `sgai_` periodic breaks stay in the MPD until they leave the timeshift buffer, as with `svta_` and `scte35_`, instead
@@ -834,7 +838,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - features and URLs listed at livesim2 root page
 - configurable generated stpp subtitles with timing info
 
-[Unreleased]: https://github.com/Dash-Industry-Forum/livesim2/compare/v1.15.3...HEAD
+[Unreleased]: https://github.com/Dash-Industry-Forum/livesim2/compare/v1.16.0...HEAD
+[1.16.0]: https://github.com/Dash-Industry-Forum/livesim2/compare/v1.15.3...v1.16.0
 [1.15.3]: https://github.com/Dash-Industry-Forum/livesim2/compare/v1.15.2...v1.15.3
 [1.15.2]: https://github.com/Dash-Industry-Forum/livesim2/compare/v1.15.1...v1.15.2
 [1.15.1]: https://github.com/Dash-Industry-Forum/livesim2/compare/v1.15.0...v1.15.1
